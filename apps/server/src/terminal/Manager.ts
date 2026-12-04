@@ -341,6 +341,7 @@ interface TerminalSessionState {
   outputDeltaBaseSequence: number;
   outputDeltaEvictedThroughSequence: number;
   outputDeltaBasePending: boolean;
+  outputDeltaTrailingHighSurrogate: boolean;
   pendingHistoryControlSequence: string;
   pendingProcessEvents: Array<PendingProcessEvent | undefined>;
   pendingProcessEventIndex: number;
@@ -487,7 +488,8 @@ function incrementalSnapshotHistory(
     afterSequence < session.outputDeltaBaseSequence ||
     afterSequence < session.outputDeltaEvictedThroughSequence ||
     afterSequence > session.eventSequence ||
-    session.pendingHistoryControlSequence.length > 0
+    session.pendingHistoryControlSequence.length > 0 ||
+    session.outputDeltaTrailingHighSurrogate
   ) {
     return null;
   }
@@ -495,6 +497,7 @@ function incrementalSnapshotHistory(
     return "";
   }
   let pendingAtBoundary = session.outputDeltaBasePending;
+  let pendingAtTail = pendingAtBoundary;
   let totalBytes = 0;
   const maxBytes = maxHistoryBytes ?? Infinity;
   const chunks: string[] = [];
@@ -503,6 +506,7 @@ function incrementalSnapshotHistory(
     if (!entry) continue;
     if (entry.sequence <= afterSequence) {
       pendingAtBoundary = entry.pendingAfter;
+      pendingAtTail = entry.pendingAfter;
       continue;
     }
     if (pendingAtBoundary) {
@@ -512,11 +516,12 @@ function incrementalSnapshotHistory(
     if (totalBytes > maxBytes) {
       return null;
     }
+    pendingAtTail = entry.pendingAfter;
     if (entry.data.length > 0) {
       chunks.push(entry.data);
     }
   }
-  if (pendingAtBoundary) {
+  if (pendingAtTail) {
     return null;
   }
   return chunks.join("");
@@ -2216,6 +2221,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     session.outputDeltaBaseSequence = session.eventSequence;
     session.outputDeltaEvictedThroughSequence = session.eventSequence;
     session.outputDeltaBasePending = session.pendingHistoryControlSequence.length > 0;
+    session.outputDeltaTrailingHighSurrogate = false;
   };
   const recordOutputDelta = (
     session: TerminalSessionState,
@@ -2225,7 +2231,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) => {
     const byteLength = Buffer.byteLength(data);
     const lastUnit = data.length > 0 ? data.charCodeAt(data.length - 1) : 0;
-    const boundaryUnsafe = pendingAfter || (lastUnit >= 0xd800 && lastUnit <= 0xdbff);
+    const endsWithHighSurrogate =
+      data.length > 0
+        ? lastUnit >= 0xd800 && lastUnit <= 0xdbff
+        : session.outputDeltaTrailingHighSurrogate;
+    session.outputDeltaTrailingHighSurrogate = endsWithHighSurrogate;
+    const boundaryUnsafe = pendingAfter || endsWithHighSurrogate;
     if (byteLength > deltaByteLimit) {
       session.outputDeltas = [];
       session.outputDeltaHead = 0;
@@ -3775,6 +3786,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         outputDeltaBaseSequence: 0,
         outputDeltaEvictedThroughSequence: 0,
         outputDeltaBasePending: false,
+        outputDeltaTrailingHighSurrogate: false,
         pendingHistoryControlSequence: "",
         pendingProcessEvents: [],
         pendingProcessEventIndex: 0,
