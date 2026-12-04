@@ -721,6 +721,32 @@ describe("device targeting across hosts", () => {
     ),
   );
 
+  it.effect(
+    "says a host's device list failed when locateDevice reports DeviceListFailedError",
+    () =>
+      run(
+        [],
+        ({ opened, call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", { deviceId: "Medium_Phone" });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toBe(
+              "Device Medium_Phone is not in the last device list, and listing devices failed on This machine (hub unreachable). Call device_list to retry.",
+            );
+            expect(opened).toEqual([]);
+          }),
+        {
+          locateDevice: () =>
+            Effect.fail(
+              new DeviceService.DeviceListFailedError({
+                deviceId: DeviceId.make("Medium_Phone"),
+                hosts: [{ id: "local", label: "This machine", detail: "hub unreachable" }],
+              }),
+            ),
+        },
+      ),
+  );
+
   it.effect("says no host has a device id, naming the host it was asked on", () =>
     run([], ({ opened, call }) =>
       Effect.gen(function* () {
