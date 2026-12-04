@@ -144,6 +144,36 @@ const enrichedSnapshotSecond: ServerProvider = {
 };
 
 describe("makeManagedServerProvider", () => {
+  it.effect("publishes provider-owned updates without discarding usage state", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed({
+            ...initialSnapshot,
+            usageLimits: {
+              checkedAt: initialSnapshot.checkedAt,
+              windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 20 }],
+            },
+          }),
+          checkProvider: Effect.never,
+          refreshOnInterval: false,
+        });
+
+        yield* provider.publishSnapshot({
+          ...refreshedSnapshot,
+          message: "Updated from the ACP response.",
+        });
+        const current = yield* provider.getSnapshot;
+        assert.strictEqual(current.message, "Updated from the ACP response.");
+        assert.strictEqual(current.usageLimits?.windows[0]?.usedPercent, 20);
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("invalidates cached usage and queues one refresh behind an in-flight refresh", () =>
     Effect.scoped(
       Effect.gen(function* () {

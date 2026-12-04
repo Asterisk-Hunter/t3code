@@ -23,3 +23,14 @@ export const FreebuffAdapterSnapshot = Schema.Struct({
   session: ServerProviderFreebuffSession,
 });
 export type FreebuffAdapterSnapshot = typeof FreebuffAdapterSnapshot.Type;
+
+export const FREEBUFF_ACP_METADATA_KEY = "com.freebuff.v1";
+
+/** Unknown extension versions are ignored; malformed v1 values fail closed. */
+export const parseFreebuffAcpMetadata = (
+  meta: unknown,
+): FreebuffAdapterSnapshot | undefined => {
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return undefined;
+  const value = (meta as Record<string, unknown>)[FREEBUFF_ACP_METADATA_KEY];
+  return value === undefined ? undefined : Schema.decodeUnknownSync(FreebuffAdapterSnapshot)(value);
+};

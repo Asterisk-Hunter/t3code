@@ -7,7 +7,7 @@ export const freebuffClient = defineProviderClient({
   driverKind: ProviderDriverKind.make("freebuff"),
   label: "Freebuff",
   description:
-    "Freebuff inference is unavailable in this build. If enabled later, prompts, selected project context, and tool results are sent to Freebuff and its model provider for inference.",
+    "Run Freebuff with your existing Freebuff login. Prompts, selected project context, and tool results are sent to Freebuff and potentially its model providers for inference.",
   settingsSchema: FreebuffSettings,
   featured: false,
   icon: {

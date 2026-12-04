@@ -1,7 +1,10 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { FreebuffAdapterSnapshot } from "@t3tools/provider-freebuff/server";
+import {
+  FreebuffAdapterSnapshot,
+  parseFreebuffAcpMetadata,
+} from "@t3tools/provider-freebuff/server";
 import type { FreebuffAdapterSnapshot as FreebuffAdapterSnapshotType } from "@t3tools/provider-freebuff/server";
 
 const decodeSnapshot = Schema.decodeUnknownSync(FreebuffAdapterSnapshot);
@@ -46,4 +49,15 @@ it("rejects incomplete active-session and balance data", () => {
       session: { state: "active" },
     }),
   ).toThrow();
+});
+
+it("ignores unknown ACP metadata versions and validates the supported extension", () => {
+  expect(parseFreebuffAcpMetadata({ "com.freebuff.v2": {} })).toBeUndefined();
+  const snapshot = decodeSnapshot({
+    models: [],
+    balance: { state: "unavailable" },
+    session: { state: "unavailable" },
+  });
+  expect(parseFreebuffAcpMetadata({ "com.freebuff.v1": snapshot })).toEqual(snapshot);
+  expect(() => parseFreebuffAcpMetadata({ "com.freebuff.v1": { models: [] } })).toThrow();
 });

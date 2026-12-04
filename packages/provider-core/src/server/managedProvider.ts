@@ -345,6 +345,25 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     },
   );
 
+  const publishSnapshot: ManagedServerProvider["publishSnapshot"] = Effect.fnUntraced(
+    function* (nextSnapshot) {
+      const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
+        const merged = withUsageLimits(
+          state.usageAuthLabel === undefined
+            ? nextSnapshot
+            : {
+                ...nextSnapshot,
+                auth: { ...nextSnapshot.auth, label: state.usageAuthLabel ?? undefined },
+              },
+          state.snapshot.usageLimits,
+        );
+        if (Equal.equals(state.snapshot, merged)) return [null, state] as const;
+        return [merged, { ...state, snapshot: merged }] as const;
+      });
+      if (snapshotToPublish !== null) yield* PubSub.publish(changesPubSub, snapshotToPublish);
+    },
+  );
+
   const refreshSnapshot = Effect.fn("refreshSnapshot")(function* () {
     const nextSettings = yield* input.getSettings;
     return yield* applySnapshot(nextSettings, { forceRefresh: true });
@@ -600,6 +619,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     refresh: input
       .resolveMaintenance({ fresh: true })
       .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
+    publishSnapshot,
     applyUsageLimits,
     refreshUsage: refreshUsage(),
     get streamChanges() {

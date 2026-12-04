@@ -1,2 +1,6 @@
 export { FreebuffDriver } from "./server/driver.ts";
-export { FreebuffAdapterSnapshot } from "./server/adapterContract.ts";
+export {
+  FreebuffAdapterSnapshot,
+  FREEBUFF_ACP_METADATA_KEY,
+  parseFreebuffAcpMetadata,
+} from "./server/adapterContract.ts";

@@ -512,6 +512,10 @@ export interface AcpAdapterV2Flavor {
     modelState: EffectAcpSchema.SessionModelState | null | undefined,
     options?: { readonly lastCatalogKey?: string | null },
   ) => Effect.Effect<string | null | void>;
+  /** Called after a successful prompt response, including provider `_meta` extensions. */
+  readonly onPromptResponse?: (
+    response: EffectAcpSchema.PromptResponse,
+  ) => Effect.Effect<void, EffectAcpErrors.AcpError>;
   readonly onUrlElicitation?: (input: {
     readonly elicitationId: string;
     readonly url: string;
@@ -11200,7 +11204,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 compactSession === undefined
                   ? sendPromptWhenIdle(
                       context,
-                      () => runtime.prompt({ prompt: promptParts!.prompt }, promptOptions),
+                      () => runtime
+                        .prompt({ prompt: promptParts!.prompt }, promptOptions)
+                        .pipe(Effect.tap((response) => flavor.onPromptResponse?.(response) ?? Effect.void)),
                       superseded,
                     )
                   : Deferred.succeed(context.promptDispatched, undefined).pipe(
