@@ -2837,6 +2837,62 @@ describe("locating a device id across hosts", () => {
     }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true })), Effect.scoped),
   );
 
+  it.effect(
+    "does not open a retained emulator by AVD name after an incomplete Android listing, while exact id still works",
+    () =>
+      Effect.gen(function* () {
+        const local = listingHost(thisMachine, [{ id: "emulator-5554", name: "Medium_Phone" }]);
+        let incomplete = false;
+        const host: DeviceHost.DeviceHost["Service"] = {
+          ...local,
+          ensureReady: (...args) =>
+            local.ensureReady(...args).pipe(
+              Effect.map((ready): DeviceHost.DeviceHostReady => ({
+                ...ready,
+                devices: {
+                  ...ready.devices,
+                  list: Effect.suspend(() =>
+                    incomplete
+                      ? Effect.succeed({
+                          devices: [],
+                          detail: "adb devices timed out",
+                          incompletePlatforms: ["android"] as const,
+                        })
+                      : ready.devices.list,
+                  ),
+                },
+              })),
+            ),
+        };
+        const service = yield* DeviceService.makeWithHosts(new Map([[thisMachine.id, host]])).pipe(
+          Effect.provide(NodeCrypto.layer),
+        );
+        yield* service.list;
+        incomplete = true;
+        expect(
+          yield* service
+            .open({
+              threadId,
+              hostId: LOCAL_DEVICE_HOST_ID,
+              deviceId: DeviceId.make("Medium_Phone"),
+              platform: "android",
+            })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "DeviceNotFoundError" });
+        expect(
+          yield* service.open({
+            threadId,
+            hostId: LOCAL_DEVICE_HOST_ID,
+            deviceId: DeviceId.make("emulator-5554"),
+            platform: "android",
+          }),
+        ).toMatchObject({ hostId: LOCAL_DEVICE_HOST_ID, deviceId: "emulator-5554" });
+      }).pipe(
+        Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true })),
+        Effect.scoped,
+      ),
+  );
+
   it.effect("finds an open device by id on whichever host it is on", () =>
     withTwoHosts((service) =>
       Effect.gen(function* () {
