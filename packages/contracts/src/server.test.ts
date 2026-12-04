@@ -9,6 +9,8 @@ import {
   ServerConfigProviderStatusDeltasPayload,
   ServerObservability,
   ServerProvider,
+  ServerProviderFreebuffBalance,
+  ServerProviderFreebuffSession,
   serverProviderDeltas,
   ServerProviders,
 } from "./server.ts";
@@ -16,6 +18,7 @@ import { ServerSettings } from "./settings.ts";
 
 const decodeServerProvider = Schema.decodeUnknownSync(ServerProvider);
 const decodeServerProviders = Schema.decodeUnknownSync(ServerProviders);
+const decodeServerProviderFreebuffBalance = Schema.decodeUnknownSync(ServerProviderFreebuffBalance);
 
 const baseProviderSnapshot = {
   instanceId: "codex",
@@ -41,6 +44,84 @@ describe("ServerProvider", () => {
       );
       expect(decodeServerProvider(wire)).toEqual(decoded);
     }
+  });
+
+  it("validates Freebuff model eligibility and provider-reported balance without guessing units", () => {
+    const snapshot = decodeServerProvider({
+      ...baseProviderSnapshot,
+      driver: "freebuff",
+      models: [
+        {
+          slug: "model-free",
+          name: "Free model",
+          isCustom: false,
+          capabilities: null,
+          freebuffEligibility: "free",
+          freebuffUsageMultiplier: 1,
+        },
+      ],
+      freebuffBalance: {
+        state: "available",
+        remaining: 1.5,
+        unit: "reported unit",
+        checkedAt: "2026-04-10T00:00:00.000Z",
+      },
+    });
+
+    expect(snapshot.models[0]?.freebuffUsageMultiplier).toBe(1);
+    expect(snapshot.freebuffBalance).toMatchObject({ remaining: 1.5, unit: "reported unit" });
+    const stale = decodeServerProviderFreebuffBalance({
+      state: "stale",
+      checkedAt: "2026-04-10T00:00:00.000Z",
+    });
+    expect(stale).not.toHaveProperty("remaining");
+    expect(() =>
+      decodeServerProviderFreebuffBalance({
+        state: "available",
+        remaining: -1,
+        unit: "reported unit",
+        checkedAt: "2026-04-10T00:00:00.000Z",
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServerProvider({
+        ...baseProviderSnapshot,
+        driver: "freebuff",
+        models: [
+          {
+            slug: "invalid-model",
+            name: "Invalid model",
+            isCustom: false,
+            capabilities: null,
+            freebuffEligibility: "free",
+            freebuffUsageMultiplier: -1,
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("requires a server expiry for active Freebuff sessions", () => {
+    const decodeSession = Schema.decodeUnknownSync(ServerProviderFreebuffSession);
+
+    expect(
+      decodeSession({
+        state: "active",
+        expiresAt: "2026-04-10T01:00:00.000Z",
+        checkedAt: "2026-04-10T00:00:00.000Z",
+      }),
+    ).toEqual({
+      state: "active",
+      expiresAt: "2026-04-10T01:00:00.000Z",
+      checkedAt: "2026-04-10T00:00:00.000Z",
+    });
+    expect(decodeSession({ state: "stopped", checkedAt: "2026-04-10T00:00:00.000Z" })).toEqual({
+      state: "stopped",
+      checkedAt: "2026-04-10T00:00:00.000Z",
+    });
+    expect(() =>
+      decodeSession({ state: "active", expiresAt: "2026-04-10T01:00:00.000Z" }),
+    ).toThrow();
   });
 });
 

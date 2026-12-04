@@ -36,11 +36,14 @@ export const relayLayer = (
       const policy = yield* ManagedPolicy.ManagedPolicy;
       // Desktop shell discovery updates this record in place, so it is reread per span.
       const environment = yield* HostProcess.Environment;
+      const enabled =
+        ManagedPolicy.deniedBy(policy, "telemetry") === undefined &&
+        allowedFor(environment, undefined);
       return RelayTracing.layer(
-        ManagedPolicy.deniedBy(policy, "telemetry") === undefined ? tracingConfig : null,
+        enabled ? tracingConfig : null,
         // Never the operator's own `service.instance.id`: it names their machine for their receiver.
         { ...resource, serviceInstanceId: processServiceInstanceId() },
-        { isEnabled: () => allowedFor(environment, undefined) },
+        { isEnabled: () => enabled },
       );
     }),
   );

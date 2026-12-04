@@ -10,26 +10,34 @@ import { FetchHttpClient } from "effect/http";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { allowedFor, relayLayer } from "./relayTracing.ts";
 
-const tracesTo = (policy?: ManagedPolicyDocument) =>
+const tracesTo = (policy?: ManagedPolicyDocument, environment: NodeJS.ProcessEnv = {}) =>
   Effect.service(RelayTracing.RelayClientTracer).pipe(
     Effect.provide(
       relayLayer(
         { serviceName: "t3code-server", runtime: "node", client: "environment-server" },
         { tracesUrl: "https://traces.example.com", tracesDataset: "relay", tracesToken: "token" },
-      ).pipe(Layer.provide(ManagedPolicy.layerTest(policy)), Layer.provide(FetchHttpClient.layer)),
+      ).pipe(
+        Layer.provide(ManagedPolicy.layerTest(policy)),
+        Layer.provide(FetchHttpClient.layer),
+        Layer.provide(Layer.succeed(HostProcess.Environment, environment)),
+      ),
     ),
     Effect.map(Option.isSome),
   );
 
-it.effect("a policy with telemetry off stops relay tracing to T3 Connect", () =>
+it.effect("relay tracing stays off even when environment opts in", () =>
   Effect.gen(function* () {
-    assert.isTrue(yield* tracesTo());
+    assert.isFalse(yield* tracesTo());
+    assert.isFalse(yield* tracesTo(undefined, { T3CODE_TELEMETRY_ENABLED: "true" }));
     assert.isFalse(
-      yield* tracesTo({
-        schemaVersion: 1,
-        organization: "Example Corp",
-        limits: { telemetry: false },
-      }),
+      yield* tracesTo(
+        {
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { telemetry: false },
+        },
+        { T3CODE_TELEMETRY_ENABLED: "true" },
+      ),
     );
   }),
 );
@@ -66,10 +74,11 @@ it.effect("relay tracing waits for the desktop shell's telemetry opt-out", () =>
 });
 
 it("reports the server's relay tracing policy to clients", () => {
-  assert.isTrue(allowedFor({}, undefined));
+  assert.isFalse(allowedFor({}, undefined));
+  assert.isFalse(allowedFor({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
   assert.isFalse(allowedFor({ T3CODE_TELEMETRY_ENABLED: "false" }, undefined));
   assert.isFalse(allowedFor({ CI: "true" }, undefined));
-  assert.isTrue(allowedFor({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
+  assert.isFalse(allowedFor({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
   assert.isFalse(
     allowedFor(
       { T3CODE_TELEMETRY_ENABLED: "true" },

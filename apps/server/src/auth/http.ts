@@ -27,7 +27,6 @@ import { causeErrorTag } from "@t3tools/shared/observability";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Cookies from "effect/http/Cookies";
@@ -212,23 +211,17 @@ export const failEnvironmentInternal =
     });
   });
 
-// Plaintext LAN servers still need the cookie; TLS arrives through a proxy that sets X-Forwarded-Proto.
-const sessionCookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
+const sessionCookieOptions = {
   httpOnly: true,
   path: "/",
   sameSite: "lax" as const,
-  secure: Option.exists(requestUrl(request), (url) => url.protocol === "https:"),
-});
+  secure: true,
+};
 
-const appendSessionCookie = (
-  request: HttpServerRequest.HttpServerRequest,
-  cookieName: string,
-  token: string,
-  expiresAt: DateTime.DateTime,
-) =>
+const appendSessionCookie = (cookieName: string, token: string, expiresAt: DateTime.DateTime) =>
   Effect.fromResult(
     Cookies.set(Cookies.empty, cookieName, token, {
-      ...sessionCookieOptions(request),
+      ...sessionCookieOptions,
       expires: DateTime.toDate(expiresAt),
     }),
   ).pipe(
@@ -309,12 +302,7 @@ export const layer = HttpApiBuilder.group(
               result.sessionMethod === "browser-session-cookie" &&
               result.expiresAt
             ) {
-              yield* appendSessionCookie(
-                request,
-                sessions.cookieName,
-                credential.token,
-                result.expiresAt,
-              );
+              yield* appendSessionCookie(sessions.cookieName, credential.token, result.expiresAt);
               yield* appendCredentialResponseHeaders;
             }
             return result;
@@ -346,17 +334,13 @@ export const layer = HttpApiBuilder.group(
             const cookieName = result.cookieName ?? sessions.cookieName;
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
-                ...sessionCookieOptions(request),
+                ...sessionCookieOptions,
                 expires: DateTime.toDate(result.response.expiresAt),
               }),
             ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")));
             const sessionCookies = result.expireNormalCookie
               ? yield* Effect.fromResult(
-                  Cookies.expireCookie(
-                    selectedCookie,
-                    sessions.cookieName,
-                    sessionCookieOptions(request),
-                  ),
+                  Cookies.expireCookie(selectedCookie, sessions.cookieName, sessionCookieOptions),
                 ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")))
               : selectedCookie;
 

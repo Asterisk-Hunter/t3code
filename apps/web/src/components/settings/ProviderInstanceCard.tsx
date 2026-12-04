@@ -1453,6 +1453,9 @@ export function ProviderInstanceCard({
             </div>
           }
         />
+        {driverOption?.description ? (
+          <SettingsRow title={gt("Data use")} description={driverOption.description} />
+        ) : null}
         {readsUsage ? (
           <SettingsRow
             title={gt("Usage access")}

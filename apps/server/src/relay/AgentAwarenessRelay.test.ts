@@ -169,6 +169,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly respond?: (attempt: number) => Response;
     readonly failSecretRead?: (name: string) => boolean;
     readonly linked?: boolean;
+    readonly allowPublishing?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -312,7 +313,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
     updatedAt: NOW,
     deletedAt: null,
   };
-  const relay = yield* AgentAwarenessRelay.make.pipe(
+  const relayMake =
+    options.allowPublishing === false ? AgentAwarenessRelay.make : AgentAwarenessRelay.makeTest;
+  const relay = yield* relayMake.pipe(
     Effect.provide(EnvironmentKeys.layer),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
@@ -340,6 +343,14 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect("production ignores a saved activity-publishing opt-in", () =>
+    Effect.gen(function* () {
+      const { relay, publications } = yield* makeTestRelay({ allowPublishing: false });
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(publications, []);
+    }),
+  );
+
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(

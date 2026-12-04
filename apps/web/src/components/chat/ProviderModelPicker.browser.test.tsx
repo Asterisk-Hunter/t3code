@@ -96,6 +96,137 @@ it("keeps each registry image when adding a model from another ACP agent", async
   await vi.waitFor(() => expect(imageWidths()).toEqual([11, 17]));
 });
 
+it("shows only reported free Freebuff models with their multiplier and balance", async () => {
+  const instanceId = ProviderInstanceId.make("freebuff");
+  const models = [
+    {
+      slug: "free-model",
+      name: "Free model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "free" as const,
+      freebuffUsageMultiplier: 1,
+    },
+    {
+      slug: "paid-model",
+      name: "Paid model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "paid" as const,
+      freebuffUsageMultiplier: 2,
+    },
+    {
+      slug: "unknown-model",
+      name: "Unknown model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "unknown" as const,
+      freebuffUsageMultiplier: 1,
+    },
+    {
+      slug: "unpriced-model",
+      name: "Unpriced model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "free" as const,
+    },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("freebuff"),
+      displayName: "Freebuff",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      freebuffBalance: {
+        state: "available",
+        remaining: 1.5,
+        unit: "Freebucks",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+      },
+      models,
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map([[instanceId, models]]);
+
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="paid-model"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      onInstanceModelChange={vi.fn()}
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Choose model", exact: true }).click();
+  await expect.element(page.getByText("1.5 Freebucks")).toBeVisible();
+  await expect.element(page.getByText("1×")).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Paid model/ })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: /Unknown model/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: /Unpriced model/ }))
+    .not.toBeInTheDocument();
+});
+
+it("shows an unavailable Freebuff balance when the last report is stale", async () => {
+  const instanceId = ProviderInstanceId.make("freebuff");
+  const models = [
+    {
+      slug: "free-model",
+      name: "Free model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "free" as const,
+      freebuffUsageMultiplier: 1,
+    },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("freebuff"),
+      displayName: "Freebuff",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      freebuffBalance: { state: "stale", checkedAt: "2026-01-01T00:00:00.000Z" },
+      models,
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = new Map([[instanceId, models]]);
+
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="free-model"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      onInstanceModelChange={vi.fn()}
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Free model", exact: true }).click();
+  await expect.element(page.getByText("Unavailable")).toBeVisible();
+  expect(screen.container.querySelector('[data-freebuff-balance-state="stale"]')).not.toBeNull();
+});
+
 it("keeps a docked picker open after a pick and hands focus to that model's effort", async () => {
   const instanceId = ProviderInstanceId.make("codex");
   const entries = deriveProviderInstanceEntries([

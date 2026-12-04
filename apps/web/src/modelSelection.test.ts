@@ -27,6 +27,7 @@ import {
   getAppModelOptionsForInstance,
   getCustomModelOptionsByInstance,
   getTextGenerationModelOptionsByInstance,
+  resolveAppModelSelection,
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
   resolveEffectiveDefaultModelSelection,
@@ -81,6 +82,88 @@ function settingsWithProviderInstances(): UnifiedSettings {
     },
   };
 }
+
+const freebuffModels = [
+  {
+    slug: "free-model",
+    name: "Free model",
+    isCustom: false,
+    capabilities: null,
+    freebuffEligibility: "free" as const,
+    freebuffUsageMultiplier: 1,
+  },
+  {
+    slug: "paid-model",
+    name: "Paid model",
+    isCustom: false,
+    capabilities: null,
+    freebuffEligibility: "paid" as const,
+    freebuffUsageMultiplier: 2,
+  },
+  {
+    slug: "unknown-model",
+    name: "Unknown model",
+    isCustom: false,
+    capabilities: null,
+    freebuffEligibility: "unknown" as const,
+    freebuffUsageMultiplier: 1,
+  },
+  {
+    slug: "unpriced-model",
+    name: "Unpriced model",
+    isCustom: false,
+    capabilities: null,
+    freebuffEligibility: "free" as const,
+  },
+];
+
+describe("Freebuff model selection", () => {
+  const freebuffProvider = (models = freebuffModels) => ({
+    ...provider({
+      instanceId: "freebuff",
+      provider: ProviderDriverKind.make("freebuff"),
+    }),
+    models,
+  });
+
+  it("only returns explicitly free models with a reported multiplier", () => {
+    const snapshot = freebuffProvider();
+    const entry = deriveProviderInstanceEntries([snapshot])[0]!;
+
+    expect(
+      getAppModelOptionsForInstance(DEFAULT_UNIFIED_SETTINGS, entry).map(({ slug }) => slug),
+    ).toEqual(["free-model"]);
+    expect(
+      resolveAppModelSelectionForInstance(
+        entry.instanceId,
+        DEFAULT_UNIFIED_SETTINGS,
+        [snapshot],
+        "paid-model",
+      ),
+    ).toBe("free-model");
+  });
+
+  it("does not fall back to a paid model when no free model is reported", () => {
+    const snapshot = freebuffProvider([freebuffModels[1]!]);
+
+    expect(
+      resolveAppModelSelectionForInstance(
+        ProviderInstanceId.make("freebuff"),
+        DEFAULT_UNIFIED_SETTINGS,
+        [snapshot],
+        "paid-model",
+      ),
+    ).toBeNull();
+    expect(
+      resolveAppModelSelection(
+        ProviderDriverKind.make("freebuff"),
+        DEFAULT_UNIFIED_SETTINGS,
+        [snapshot],
+        "paid-model",
+      ),
+    ).toBe("");
+  });
+});
 
 describe("scoped default model selections", () => {
   // regression: #27997 equal automatic defaults can resolve to different providers

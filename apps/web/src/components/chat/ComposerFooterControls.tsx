@@ -300,12 +300,26 @@ export function ComposerModelPicker({
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
-    const current = multipleModelSelections ?? [selectedModelSelection];
+    const current = (multipleModelSelections ?? [selectedModelSelection]).filter((selection) => {
+      const entry = instanceEntries.find(
+        (candidate) => candidate.instanceId === selection.instanceId,
+      );
+      return (
+        entry?.driverKind !== "freebuff" ||
+        resolveModelPickerSelectedModel({
+          driverKind: entry.driverKind,
+          entry,
+          model: selection.model,
+          options: modelOptionsByInstance?.get(selection.instanceId) ?? [],
+        }) !== undefined
+      );
+    });
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
       const resolvedModel = resolveModelPickerSelectedModel({
         driverKind: entry?.driverKind,
+        entry: entry ?? null,
         model: selection.model,
         options: modelOptionsByInstance?.get(selection.instanceId) ?? [],
       });

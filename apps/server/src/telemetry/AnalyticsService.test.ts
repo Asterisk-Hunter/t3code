@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -124,8 +126,9 @@ const analyticsLayerWith = (
   telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
     T3CODE_TELEMETRY_ENABLED: true,
   },
+  testLayer = true,
 ) =>
-  AnalyticsService.layer.pipe(
+  (testLayer ? AnalyticsService.layerTest : AnalyticsService.layer).pipe(
     Layer.provideMerge(
       ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
     ),
@@ -163,6 +166,7 @@ const sendFor = (
   > = recordTwentyEvents,
   policy?: ManagedPolicyDocument,
   telemetryEnv?: Parameters<typeof analyticsLayerWith>[2],
+  testLayer = true,
 ) =>
   Effect.gen(function* () {
     const batches: Array<ReadonlyArray<SentEvent>> = [];
@@ -177,7 +181,7 @@ const sendFor = (
         return yield* respond(request);
       }),
     );
-    const runtimeLayer = analyticsLayerWith(client, policy, telemetryEnv);
+    const runtimeLayer = analyticsLayerWith(client, policy, telemetryEnv, testLayer);
 
     yield* Effect.gen(function* () {
       yield* record;
@@ -207,6 +211,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           yield* analytics.record("test.allowed");
           yield* analytics.flush;
         }),
+        undefined,
+        {},
       ).pipe(Effect.provideService(HostProcess.Environment, env));
       assert.deepEqual(
         batches.flat().map((event) => event.event),
@@ -339,6 +345,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  it.effect("the test layer still exercises default and explicit opt-in behavior", () =>
+    Effect.gen(function* () {
+      const defaults = yield* sendFor(
+        1,
+        respondWithStatus(204),
+        recordTwentyEvents,
+        undefined,
+        {},
+      ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      const enabled = yield* sendFor(1, respondWithStatus(204), recordTwentyEvents, undefined, {
+        T3CODE_TELEMETRY_ENABLED: true,
+      }).pipe(Effect.provideService(HostProcess.Environment, {}));
+
+      assert.deepEqual(defaults, []);
+      assert.equal(enabled.length, 1);
+    }),
+  );
+
+  it.effect("the production layer never sends or persists identity, even with opt-in", () =>
+    Effect.gen(function* () {
+      const batches = yield* sendFor(
+        1,
+        respondWithStatus(204),
+        recordTwentyEvents,
+        undefined,
+        { T3CODE_TELEMETRY_ENABLED: true },
+        false,
+      ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      assert.deepEqual(batches, []);
+    }),
+  );
+
+  it.effect("production ignores opt-in without creating an identity", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      yield* Effect.gen(function* () {
+        const runtimeLayer = analyticsLayerWith(
+          HttpClient.make(respondWithStatus(204)),
+          undefined,
+          { T3CODE_TELEMETRY_ENABLED: true },
+          false,
+        );
+        const context = yield* Layer.buildWithScope(runtimeLayer, scope).pipe(
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+        const serverConfig = Context.get(context, ServerConfig.ServerConfig);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const analytics = Context.get(context, AnalyticsService.AnalyticsService);
+
+        assert.isFalse(yield* analytics.record("test.production-disabled"));
+        yield* analytics.flush;
+        assert.isFalse(yield* fileSystem.exists(serverConfig.anonymousIdPath));
+      }).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
+    }),
+  );
+
   it.effect("drops a batch the endpoint rejects without sending it again", () =>
     Effect.gen(function* () {
       const batches = yield* sendFor(10, respondWithStatus(400));
@@ -368,7 +430,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         prefix: "t3-telemetry-base-",
       });
 
-      const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
+      const layerTelemetry = AnalyticsService.layerTest.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: true,
@@ -475,7 +537,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-telemetry-disabled-",
       });
-      const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
+      const layerTelemetry = AnalyticsService.layerTest.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: false,

@@ -2,6 +2,7 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  isSelectableFreebuffModel,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -89,12 +90,14 @@ type ModelPickerItem = {
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   continuationGroupKey?: string | undefined;
+  freebuffUsageMultiplier?: number | undefined;
   isLegacy?: boolean | undefined;
   isUnavailable?: boolean | undefined;
 };
 
 export function resolveModelPickerSelectedModel(input: {
   driverKind: ProviderDriverKind | undefined;
+  entry?: ProviderInstanceEntry | null;
   model: string;
   options: ReadonlyArray<ModelEsque>;
 }) {
@@ -107,7 +110,12 @@ export function resolveModelPickerSelectedModel(input: {
       availableModels.find((option) => option.isDefault)
     );
   }
-  return input.options.find((option) => option.slug === input.model);
+  const selected = input.options.find((option) => option.slug === input.model);
+  if (input.driverKind === "freebuff") {
+    const metadata = input.entry?.models.find((candidate) => candidate.slug === input.model);
+    return selected && isSelectableFreebuffModel(metadata) ? selected : undefined;
+  }
+  return selected;
 }
 
 function shouldIncludeModelPickerOption(input: {
@@ -397,6 +405,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const activeModel = resolveModelPickerSelectedModel({
     driverKind: activeEntry?.driverKind,
+    entry: activeEntry ?? null,
     model: props.model,
     options: modelOptionsByInstance.get(props.activeInstanceId) ?? [],
   });
@@ -409,6 +418,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
     const model = resolveModelPickerSelectedModel({
       driverKind: entry?.driverKind,
+      entry: entry ?? null,
       model: selection.model,
       options: modelOptionsByInstance.get(selection.instanceId) ?? [],
     });
@@ -561,6 +571,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const canOpenProviderSetup = onOpenProviderSetup !== undefined;
 
   const entryByInstanceId = new Map(instanceEntries.map((entry) => [entry.instanceId, entry]));
+  const selectedProviderEntry =
+    selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
+  const freebuffBalance =
+    selectedProviderEntry?.driverKind === "freebuff"
+      ? selectedProviderEntry.snapshot.freebuffBalance
+      : undefined;
   const matchesLockedProvider = (
     entry: Pick<ProviderInstanceEntry, "driverKind" | "continuationGroupKey">,
   ): boolean => {
@@ -596,6 +612,13 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         continue;
       }
       for (const model of models) {
+        const providerModel =
+          entry.driverKind === "freebuff"
+            ? entry.models.find((candidate) => candidate.slug === model.slug)
+            : undefined;
+        if (entry.driverKind === "freebuff" && !isSelectableFreebuffModel(providerModel)) {
+          continue;
+        }
         const key = modelPickerModelKey(instanceId, model.slug);
         if (
           seenKeys.has(key) ||
@@ -623,6 +646,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(entry.accentColor ? { instanceAccentColor: entry.accentColor } : {}),
           ...(entry.acpRegistryAgentId ? { acpRegistryAgentId: entry.acpRegistryAgentId } : {}),
           ...(entry.acpRegistryIconUrl ? { acpRegistryIconUrl: entry.acpRegistryIconUrl } : {}),
+          ...(providerModel?.freebuffUsageMultiplier !== undefined
+            ? { freebuffUsageMultiplier: providerModel.freebuffUsageMultiplier }
+            : {}),
           ...(entry.continuationGroupKey
             ? { continuationGroupKey: entry.continuationGroupKey }
             : {}),
@@ -641,6 +667,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
+  const listChromeUnits =
+    LIST_CHROME_UNITS + (selectedProviderEntry?.driverKind === "freebuff" ? 7 : 0);
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
@@ -972,7 +1000,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             : isSearching
               ? { height: searchHeight }
               : {
-                  minHeight: `min(calc(var(--spacing) * ${tallestTabUnits + LIST_CHROME_UNITS} + 1px), calc(var(--spacing) * 86.5))`,
+                  minHeight: `min(calc(var(--spacing) * ${tallestTabUnits + listChromeUnits} + 1px), calc(var(--spacing) * 86.5))`,
                 }
         }
         data-model-picker-content="true"
@@ -1142,6 +1170,23 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
+            {selectedProviderEntry?.driverKind === "freebuff" ? (
+              <div
+                className="flex items-center justify-between border-b border-border/50 px-3 py-1.5 text-xs"
+                data-freebuff-balance-state={freebuffBalance?.state ?? "unavailable"}
+                role="status"
+              >
+                <span className="text-muted-foreground">{gt("Freebuff balance")}</span>
+                <span className="font-medium">
+                  {freebuffBalance?.state === "available"
+                    ? `${freebuffBalance.remaining} ${freebuffBalance.unit}`
+                    : gt("Unavailable", {
+                        $context: "Freebuff balance is missing or stale",
+                      })}
+                </span>
+              </div>
+            ) : null}
+
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
@@ -1233,6 +1278,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
+                    freebuffUsageMultiplier={model.freebuffUsageMultiplier}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}

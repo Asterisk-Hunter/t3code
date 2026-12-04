@@ -36,6 +36,8 @@ export class ManagedPolicy extends Context.Service<
     /** Where the policy is read from, whether or not a file exists there. */
     readonly path: string;
     readonly document: ManagedPolicyDocument | undefined;
+    /** This build never activates T3 Connect, regardless of saved policy or link state. */
+    readonly privacyConnectDisabled: boolean;
     readonly settings: ManagedSettings.ManagedSettings;
     readonly providers: ManagedProviders.ManagedProviders;
     /** What clients are told; absent when no policy applies. */
@@ -84,6 +86,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
     return ManagedPolicy.of({
       path,
       document: undefined,
+      privacyConnectDisabled: false,
       settings: ManagedSettings.unmanagedSettings,
       providers: ManagedProviders.unmanagedProviders,
       summary: undefined,
@@ -111,6 +114,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
   return ManagedPolicy.of({
     path,
     document,
+    privacyConnectDisabled: false,
     settings: settings.settings,
     providers: providers?.providers ?? ManagedProviders.unmanagedProviders,
     summary: {
@@ -123,6 +127,9 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
     },
   });
 });
+
+export const disableConnectForPrivacyBuild = (policy: ManagedPolicy["Service"]) =>
+  ManagedPolicy.of({ ...policy, privacyConnectDisabled: true });
 
 // Copies only what clients may see; other limits can carry values that stay on the server.
 function summarizeLimits(
@@ -198,15 +205,16 @@ const make = Effect.gen(function* () {
         ),
       ),
   });
-  const path = policy.path;
-  if (policy.summary !== undefined) {
+  const privacyPolicy = disableConnectForPrivacyBuild(policy);
+  const path = privacyPolicy.path;
+  if (privacyPolicy.summary !== undefined) {
     yield* Effect.logInfo("Managed policy applies.", {
       path,
-      organization: policy.summary.organization,
-      lockedSettings: policy.summary.lockedSettings,
+      organization: privacyPolicy.summary.organization,
+      lockedSettings: privacyPolicy.summary.lockedSettings,
     });
   }
-  return policy;
+  return privacyPolicy;
 });
 
 // A single-executable server resolves packages on disk only through `require`.

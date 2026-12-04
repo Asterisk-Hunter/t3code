@@ -65,7 +65,7 @@ No. T3 Code focuses on frontier coding agents.
 
 No. Code and prompts go directly from your machine to your chosen provider. With T3 Connect, traffic travels over a Cloudflare tunnel (`cloudflared` on your machine); T3's relay coordinates the link without proxying your HTTP/WebSocket sessions.
 
-T3 Code sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
+This privacy build blocks product analytics, remote OTLP exports, relay traces, crash-report dispatch, and activity publishing, even if environment variables or saved preferences opt in. Provider and model requests go to the provider you choose; they are not T3 telemetry. T3 Connect linking, pairing, and relay functionality are disabled. If you explicitly initiate T3 account sign-in, authentication requests may still contact T3's authentication service, but sign-in does not establish a Connect session. See [Product usage data](./telemetry.md).
 
 ## Worktrees are eating my disk. How do I clean them up?
 

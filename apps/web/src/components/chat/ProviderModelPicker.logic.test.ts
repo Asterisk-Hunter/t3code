@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { isSelectableFreebuffModel, ProviderDriverKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
@@ -17,4 +17,46 @@ describe("retainedModelWhileProviderLocked", () => {
     expect(retained(true, true)).toBeUndefined();
     expect(retainedModelWhileProviderLocked(null, opus.slug)).toBeUndefined();
   });
+});
+
+describe("isSelectableFreebuffModel", () => {
+  it("fails closed unless eligibility and a reported multiplier are present", () => {
+    expect(
+      isSelectableFreebuffModel({ freebuffEligibility: "free", freebuffUsageMultiplier: 1 }),
+    ).toBe(true);
+    expect(
+      isSelectableFreebuffModel({
+        freebuffEligibility: "free",
+        freebuffUsageMultiplier: undefined,
+      }),
+    ).toBe(false);
+    expect(
+      isSelectableFreebuffModel({ freebuffEligibility: "paid", freebuffUsageMultiplier: 1 }),
+    ).toBe(false);
+    expect(isSelectableFreebuffModel(undefined)).toBe(false);
+    expect(
+      isSelectableFreebuffModel({ freebuffEligibility: "free", freebuffUsageMultiplier: -1 }),
+    ).toBe(false);
+  });
+});
+
+it("does not retain an ineligible Freebuff model while its provider is unavailable", () => {
+  expect(
+    retainedModelWhileProviderLocked(
+      {
+        driverKind: ProviderDriverKind.make("freebuff"),
+        enabled: false,
+        isAvailable: false,
+        models: [
+          {
+            slug: "paid-model",
+            name: "Paid model",
+            freebuffEligibility: "paid",
+            freebuffUsageMultiplier: 1,
+          },
+        ],
+      },
+      "paid-model",
+    ),
+  ).toBeUndefined();
 });

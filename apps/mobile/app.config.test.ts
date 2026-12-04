@@ -6,7 +6,11 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () => ({
+    APP_VARIANT: process.env.APP_VARIANT,
+    T3CODE_MOBILE_UPDATES_ENABLED: process.env.T3CODE_MOBILE_UPDATES_ENABLED,
+    T3CODE_RELAY_URL: process.env.T3CODE_RELAY_URL,
+  }),
 }));
 
 afterEach(() => {
@@ -44,4 +48,22 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("keeps mobile update checks and native Observe dispatch disabled by default", async () => {
+  vi.stubEnv("T3CODE_RELAY_URL", "https://relay.example.test");
+  const config = await loadConfig("production");
+  const eas = config.extra?.eas as { readonly observe?: { readonly endpointUrl?: string } };
+
+  expect(config.updates?.enabled).toBe(false);
+  expect(config.updates?.checkAutomatically).toBe("NEVER");
+  expect(eas.observe?.endpointUrl).toBe("https://observe.invalid");
+});
+
+it("enables mobile OTA checks only after explicit opt-in", async () => {
+  vi.stubEnv("T3CODE_MOBILE_UPDATES_ENABLED", "1");
+  const config = await loadConfig("production");
+
+  expect(config.updates?.enabled).toBe(true);
+  expect(config.updates?.checkAutomatically).toBe("ON_LOAD");
 });

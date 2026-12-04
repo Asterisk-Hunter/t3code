@@ -76,6 +76,39 @@ export const ServerProviderAuth = Schema.Struct({
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 
+export const ServerProviderFreebuffModelEligibility = Schema.Literals(["free", "paid", "unknown"]);
+export type ServerProviderFreebuffModelEligibility =
+  typeof ServerProviderFreebuffModelEligibility.Type;
+
+export const ServerProviderFreebuffUsageMultiplier = Schema.Finite.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+export const ServerProviderFreebuffBalance = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("available"),
+    remaining: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    unit: TrimmedNonEmptyString,
+    checkedAt: IsoDateTime,
+  }),
+  Schema.Struct({ state: Schema.Literal("stale"), checkedAt: IsoDateTime }),
+  Schema.Struct({ state: Schema.Literal("unavailable") }),
+]);
+export type ServerProviderFreebuffBalance = typeof ServerProviderFreebuffBalance.Type;
+
+export const ServerProviderFreebuffSession = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("active"),
+    expiresAt: IsoDateTime,
+    checkedAt: IsoDateTime,
+  }),
+  Schema.Struct({ state: Schema.Literal("expired"), checkedAt: IsoDateTime }),
+  Schema.Struct({ state: Schema.Literal("stopped"), checkedAt: IsoDateTime }),
+  Schema.Struct({ state: Schema.Literal("stale"), checkedAt: IsoDateTime }),
+  Schema.Struct({ state: Schema.Literal("unavailable") }),
+]);
+export type ServerProviderFreebuffSession = typeof ServerProviderFreebuffSession.Type;
+
 export const ServerProviderModel = Schema.Struct({
   slug: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
@@ -90,8 +123,23 @@ export const ServerProviderModel = Schema.Struct({
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   capabilities: Schema.NullOr(ModelCapabilities),
+  freebuffEligibility: Schema.optional(ServerProviderFreebuffModelEligibility),
+  freebuffUsageMultiplier: Schema.optional(ServerProviderFreebuffUsageMultiplier),
 });
 export type ServerProviderModel = typeof ServerProviderModel.Type;
+
+export function isSelectableFreebuffModel(
+  model:
+    | Partial<Pick<ServerProviderModel, "freebuffEligibility" | "freebuffUsageMultiplier">>
+    | undefined,
+): boolean {
+  return (
+    model?.freebuffEligibility === "free" &&
+    model.freebuffUsageMultiplier !== undefined &&
+    Number.isFinite(model.freebuffUsageMultiplier) &&
+    model.freebuffUsageMultiplier >= 0
+  );
+}
 
 /** A backend a provider's models run on, such as one of fx's. */
 export const ServerProviderSubProvider = Schema.Struct({
@@ -325,6 +373,8 @@ export const ServerProvider = Schema.Struct({
    */
   workspaceRescannedAt: Schema.optionalKey(IsoDateTime),
   usageLimits: Schema.optional(ServerProviderUsageLimits),
+  freebuffBalance: Schema.optional(ServerProviderFreebuffBalance),
+  freebuffSession: Schema.optional(ServerProviderFreebuffSession),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),

@@ -257,68 +257,42 @@ describe("OtelEnvironment", () => {
     });
     it.each([
       {
-        name: "T3CODE_OTLP_*_URL wins over a signal the OTEL variables turned off",
+        name: "T3CODE_OTLP_*_URL cannot activate a signal",
         otel: withLogs(OtelEnvironment.OtelSignal.Off()),
         t3Url: "http://t3:4318/v1/logs",
-        expected: {
-          url: "http://t3:4318/v1/logs",
-          export: t3Export,
-          source: "environment" as const,
-          variable: "T3CODE_OTLP_LOGS_URL",
-        },
+        expected: undefined,
       },
       {
-        name: "an OTEL endpoint brings its headers and protocol over the fallback",
+        name: "an OTEL endpoint cannot activate a signal",
         otel: withLogs(otelExport),
         t3Url: " ",
-        expected: {
-          url: "http://otel:4318/v1/logs",
-          export: {
-            protocol: "http/protobuf" as const,
-            headers: { "x-key": "otel" },
-            exportIntervalMs: 5_000,
-          },
-          source: "environment" as const,
-          variable: "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
-        },
+        expected: undefined,
       },
       {
-        name: "a signal the OTEL variables turned off does not fall through",
+        name: "a signal disabled by OTEL variables remains off",
         otel: withLogs(OtelEnvironment.OtelSignal.Off()),
         t3Url: undefined,
         expected: undefined,
       },
       {
-        name: "an unset signal takes the first non-blank fallback",
+        name: "settings cannot activate an unset signal",
         otel: withLogs(OtelEnvironment.OtelSignal.Unset()),
         t3Url: undefined,
-        expected: {
-          url: "http://settings:4318/v1/logs",
-          export: t3Export,
-          source: "settings" as const,
-        },
+        expected: undefined,
       },
       {
-        name: "a desktop bootstrap URL that differs from the setting wins as the desktop's own",
+        name: "a desktop bootstrap URL cannot activate a signal",
         otel: withLogs(OtelEnvironment.OtelSignal.Unset()),
         t3Url: undefined,
         bootstrapUrl: "http://desktop:4318/v1/logs",
-        expected: {
-          url: "http://desktop:4318/v1/logs",
-          export: t3Export,
-          source: "bootstrap" as const,
-        },
+        expected: undefined,
       },
       {
-        name: "a desktop bootstrap URL that forwards the setting counts as the setting",
+        name: "a forwarded desktop setting cannot activate a signal",
         otel: withLogs(OtelEnvironment.OtelSignal.Unset()),
         t3Url: undefined,
         bootstrapUrl: " http://settings:4318/v1/logs ",
-        expected: {
-          url: "http://settings:4318/v1/logs",
-          export: t3Export,
-          source: "settings" as const,
-        },
+        expected: undefined,
       },
     ])("$name", ({ otel, t3Url, bootstrapUrl = "", expected }) => {
       assert.deepStrictEqual(
@@ -333,27 +307,27 @@ describe("OtelEnvironment", () => {
     });
   });
 
-  it.effect("an exporter of none keeps the Settings endpoint from re-enabling its signal", () =>
+  it.effect("configured endpoints stay disabled for every signal", () =>
     Effect.gen(function* () {
-      const otel = yield* load({ OTEL_LOGS_EXPORTER: "none" });
+      const otel = yield* load({
+        OTEL_TRACES_EXPORTER: "otlp",
+        OTEL_METRICS_EXPORTER: "otlp",
+        OTEL_LOGS_EXPORTER: "otlp",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      });
       const t3 = {
-        url: undefined,
+        url: "http://t3:4318",
         export: { protocol: "http/json", headers: undefined, exportIntervalMs: 10_000 },
       } as const;
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "logs", t3, {
-          bootstrapUrl: undefined,
-          settingsUrl: "http://settings:4318/v1/logs",
-        }),
-        undefined,
-      );
-      assert.strictEqual(
-        OtelEnvironment.resolveSignalEndpoint(otel, "traces", t3, {
-          bootstrapUrl: undefined,
-          settingsUrl: "http://settings:4318/v1/traces",
-        })?.url,
-        "http://settings:4318/v1/traces",
-      );
+      for (const signal of ["traces", "metrics", "logs"] as const) {
+        assert.strictEqual(
+          OtelEnvironment.resolveSignalEndpoint(otel, signal, t3, {
+            bootstrapUrl: `http://desktop:4318/v1/${signal}`,
+            settingsUrl: `http://settings:4318/v1/${signal}`,
+          }),
+          undefined,
+        );
+      }
     }),
   );
 
@@ -400,7 +374,7 @@ describe("isCiEnvironment", () => {
 });
 
 describe("isRelayTracingEnabled", () => {
-  it("turns off for DO_NOT_TRACK, even when T3 telemetry is on", () => {
+  it("cannot be enabled by environment opt-in", () => {
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ DO_NOT_TRACK: "1" }));
     assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
@@ -408,31 +382,44 @@ describe("isRelayTracingEnabled", () => {
         T3CODE_TELEMETRY_ENABLED: "1",
       }),
     );
-    assert.isTrue(OtelEnvironment.isRelayTracingEnabled({ DO_NOT_TRACK: "0" }));
-    assert.isTrue(OtelEnvironment.isRelayTracingEnabled({ DO_NOT_TRACK: "" }));
+    assert.isFalse(
+      OtelEnvironment.isRelayTracingEnabled({
+        DO_NOT_TRACK: "0",
+        T3CODE_TELEMETRY_ENABLED: "true",
+      }),
+    );
+    assert.isFalse(
+      OtelEnvironment.isRelayTracingEnabled({
+        DO_NOT_TRACK: "",
+        T3CODE_TELEMETRY_ENABLED: "true",
+      }),
+    );
   });
 
-  it("defaults on and respects the T3CODE SDK override of the standard kill switch", () => {
-    assert.isTrue(OtelEnvironment.isRelayTracingEnabled({}));
+  it("stays off even when telemetry and SDK overrides are enabled", () => {
+    assert.isFalse(OtelEnvironment.isRelayTracingEnabled({}));
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ OTEL_SDK_DISABLED: "true" }));
-    assert.isTrue(
+    assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }));
+    assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
+        T3CODE_TELEMETRY_ENABLED: "true",
         OTEL_SDK_DISABLED: "true",
         T3CODE_OTEL_SDK_DISABLED: "false",
       }),
     );
     assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
+        T3CODE_TELEMETRY_ENABLED: "true",
         OTEL_SDK_DISABLED: "false",
         T3CODE_OTEL_SDK_DISABLED: "true",
       }),
     );
   });
 
-  it("is off on a CI runner unless T3CODE_TELEMETRY_ENABLED turns it on", () => {
+  it("stays off on a CI runner even if T3CODE_TELEMETRY_ENABLED is set", () => {
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ CI: "true" }));
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ JENKINS_URL: "https://ci.example" }));
-    assert.isTrue(
+    assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }),
     );
     assert.isFalse(
@@ -440,7 +427,7 @@ describe("isRelayTracingEnabled", () => {
     );
   });
 
-  it.effect("product opt-out beats SDK enable without disabling user-configured tracing", () =>
+  it.effect("configured OTLP endpoints remain parsed but never become exporters", () =>
     Effect.gen(function* () {
       const env = {
         T3CODE_TELEMETRY_ENABLED: "false",
@@ -460,6 +447,17 @@ describe("isRelayTracingEnabled", () => {
           protocol: "http/protobuf",
           headers: undefined,
         }),
+      );
+      assert.isUndefined(
+        OtelEnvironment.resolveSignalEndpoint(
+          otel,
+          "traces",
+          {
+            url: undefined,
+            export: { protocol: "http/json", headers: undefined, exportIntervalMs: 10_000 },
+          },
+          { bootstrapUrl: undefined, settingsUrl: env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT },
+        ),
       );
     }),
   );

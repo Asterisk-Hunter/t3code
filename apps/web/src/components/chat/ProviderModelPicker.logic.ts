@@ -1,4 +1,8 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import {
+  isSelectableFreebuffModel,
+  type ProviderDriverKind,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
 
 import type { ModelEsque } from "./providerIconUtils";
 
@@ -8,11 +12,18 @@ export function retainedModelWhileProviderLocked(
     readonly driverKind: ProviderDriverKind;
     readonly enabled: boolean;
     readonly isAvailable: boolean;
-    readonly models: ReadonlyArray<Pick<ModelEsque, "slug" | "name" | "shortName" | "subProvider">>;
+    readonly models: ReadonlyArray<
+      Pick<ModelEsque, "slug" | "name" | "shortName" | "subProvider"> &
+        Partial<Pick<ServerProviderModel, "freebuffEligibility" | "freebuffUsageMultiplier">>
+    >;
   } | null,
   model: string,
 ): ModelEsque | undefined {
   if (!entry || (entry.enabled && entry.isAvailable) || !model) return undefined;
   if (entry.driverKind === "opencode" || entry.driverKind === "antigravity") return undefined;
-  return entry.models.find((candidate) => candidate.slug === model) ?? { slug: model, name: model };
+  const found = entry.models.find((candidate) => candidate.slug === model);
+  if (entry.driverKind === "freebuff") {
+    return found && isSelectableFreebuffModel(found) ? found : undefined;
+  }
+  return found ?? { slug: model, name: model };
 }

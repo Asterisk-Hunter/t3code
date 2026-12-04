@@ -116,27 +116,24 @@ describe("DesktopUpdates", () => {
     }),
   );
 
-  it.effect("keeps the disabled reason available after configuration and channel changes", () => {
+  it.effect("allows manual checks while automatic update checks are disabled", () => {
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
-    const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
 
     return Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
 
-        const configured = yield* updates.getState;
-        assert.equal(configured.message, reason);
+        yield* TestClock.adjust("10 minutes");
+        const automaticChecks = harness.checkCount();
+        const manualCheck = yield* updates.check("manual");
 
-        const changed = yield* updates.setChannel("nightly");
-        assert.equal(changed.channel, "nightly");
-        assert.equal(changed.enabled, false);
-        assert.equal(changed.status, "disabled");
-        assert.equal(changed.message, reason);
-        assert.equal(harness.sentStates.at(-1)?.message, reason);
-        assert.equal(harness.checkCount(), 0);
+        assert.equal((yield* updates.getState).status, "checking");
+        assert.equal(automaticChecks, 0);
+        assert.isTrue(manualCheck.checked);
+        assert.equal(harness.checkCount(), 1);
       }),
-    ).pipe(Effect.provide(harness.layer));
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
   it.effect("re-checks an offered update without announcing it again", () => {
@@ -1497,7 +1494,7 @@ describe("DesktopUpdates under a managed policy", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("does not report the channel as the only block when updates are off anyway", () => {
+  it.effect("reports a policy-blocked channel when only automatic checks are disabled", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
       env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
@@ -1510,7 +1507,7 @@ describe("DesktopUpdates under a managed policy", () => {
         yield* updates.configure;
         const state = yield* updates.getState;
         assert.isFalse(state.enabled);
-        assert.isUndefined(state.channelBlockedByPolicy);
+        assert.isTrue(state.channelBlockedByPolicy);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

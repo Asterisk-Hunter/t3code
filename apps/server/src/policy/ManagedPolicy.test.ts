@@ -13,8 +13,24 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { BUILT_IN_DRIVERS } from "../provider/builtInDrivers.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
+import * as ManagedLimits from "./managedLimits.ts";
 import { disallowedDriverReason, providerHostEnvironment } from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
+
+it.effect("the privacy build disables Connect without changing saved policy", () =>
+  Effect.gen(function* () {
+    const savedPolicy = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+      schemaVersion: 1,
+      organization: "Example Corp",
+      limits: { connect: true },
+    });
+    const privacyPolicy = ManagedPolicy.disableConnectForPrivacyBuild(savedPolicy);
+
+    assert.isTrue(ManagedLimits.allowsConnect(savedPolicy));
+    assert.isFalse(ManagedLimits.allowsConnect(privacyPolicy));
+    assert.isTrue(privacyPolicy.document?.limits?.connect);
+  }),
+);
 
 it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
   const loadFrom = (contents: string | undefined) =>

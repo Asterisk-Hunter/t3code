@@ -165,16 +165,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const selectedModel =
     resolveModelPickerSelectedModel({
       driverKind: activeEntry?.driverKind,
+      entry: activeEntry,
       model: props.model,
       options: selectedInstanceOptions,
     }) ??
     retainedModelWhileProviderLocked(activeEntry, props.model) ??
-    (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
+    (activeEntry?.driverKind === "opencode" ||
+    activeEntry?.driverKind === "antigravity" ||
+    activeEntry?.driverKind === "freebuff"
       ? undefined
       : selectedInstanceOptions[0]);
   const triggerTitle = selectedModel
     ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
-    : props.model === ANTIGRAVITY_DEFAULT_MODEL
+    : activeEntry?.driverKind === "freebuff" || props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt("Choose model")
       : props.model || gt("Choose model");
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
@@ -236,25 +239,32 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const shortcutLabel = props.keybindings
     ? shortcutLabelForCommand(props.keybindings, "modelPicker.toggle")
     : null;
-  const selectedEntries = props.selectedModels?.map((selection) => {
+  const selectedEntries = props.selectedModels?.flatMap((selection) => {
     const entry = props.instanceEntries.find(
       (candidate) => candidate.instanceId === selection.instanceId,
     );
     const model = resolveModelPickerSelectedModel({
       driverKind: entry?.driverKind,
+      entry: entry ?? null,
       model: selection.model,
       options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
     });
-    return {
-      ...selection,
-      entry,
-      label: model
-        ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
-        : selection.model,
-      fullLabel: model
-        ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
-        : selection.model,
-    };
+    if (entry?.driverKind === "freebuff" && !model) return [];
+    return [
+      {
+        ...selection,
+        entry,
+        label: model
+          ? withUnavailable(
+              getTriggerDisplayModelName(model, entry?.driverKind),
+              model.isUnavailable,
+            )
+          : selection.model,
+        fullLabel: model
+          ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
+          : selection.model,
+      },
+    ];
   });
   const multipleLabel = selectedEntries
     ? selectedEntries.length === 0

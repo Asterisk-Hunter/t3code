@@ -30,6 +30,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
+  freebuffUsageMultiplier?: number | undefined;
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
@@ -94,6 +95,18 @@ export const ModelListRow = memo(function ModelListRow(props: {
           >
             {gt("New", { $context: "badge on a newly added model" })}
           </span>
+        ) : null}
+        {props.freebuffUsageMultiplier !== undefined ? (
+          <Badge
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            aria-label={gt("Usage multiplier: {multiplier}×", {
+              multiplier: props.freebuffUsageMultiplier,
+            })}
+          >
+            {gt("{multiplier}×", { multiplier: props.freebuffUsageMultiplier })}
+          </Badge>
         ) : null}
         {props.unavailable ? (
           <Badge variant="outline" size="sm">

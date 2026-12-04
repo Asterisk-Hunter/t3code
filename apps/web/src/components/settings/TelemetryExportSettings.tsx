@@ -109,10 +109,10 @@ export function TelemetryExportSettings() {
       </SettingsSection>
     );
   }
-  return <TelemetryExportForm key={environment.environmentId} />;
+  return <TelemetryExportForm key={environment.environmentId} disabled />;
 }
 
-function TelemetryExportForm() {
+function TelemetryExportForm({ disabled }: { readonly disabled: boolean }) {
   const messages = useMessages();
   const gt = useGT();
   const { environment } = useSettingsScope();
@@ -125,8 +125,10 @@ function TelemetryExportForm() {
     serverEnvironment.checkOtlpEndpoint.permissionAtom(environmentId ?? null),
   );
   const canCheck =
-    canEdit && environment?.serverConfig?.environment.capabilities.otlpEndpointCheck === true;
-  const running = environment?.serverConfig?.observability;
+    !disabled &&
+    canEdit &&
+    environment?.serverConfig?.environment.capabilities.otlpEndpointCheck === true;
+  const running = disabled ? undefined : environment?.serverConfig?.observability;
   const [checks, setChecks] = useState<Partial<Record<SignalKey, EndpointCheck>>>(() =>
     Object.fromEntries(
       SIGNALS.flatMap((descriptor) => {
@@ -179,7 +181,7 @@ function TelemetryExportForm() {
         className="grid gap-4 px-4 py-4 sm:px-5"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (!environment || saving) return;
+          if (disabled || !environment || saving) return;
           setSaving(true);
           setMessage(null);
           const result = await updateSettings({
@@ -201,8 +203,8 @@ function TelemetryExportForm() {
       >
         <p className="text-xs text-muted-foreground">
           <T>
-            Send traces, metrics, and logs to an OTLP HTTP receiver. Restart the server to apply.
-            Environment variables override these settings.
+            Remote OpenTelemetry export is disabled in this privacy-focused build. Saved endpoints
+            are preserved but ignored.
           </T>
         </p>
         {!canEdit && (
@@ -245,7 +247,7 @@ function TelemetryExportForm() {
                   title={gt("Enter an HTTP or HTTPS endpoint, or leave empty to disable export.")}
                   placeholder={`http://localhost:4318/v1/${signal}`}
                   value={values[key]}
-                  disabled={saving || !canEdit}
+                  disabled={disabled || saving || !canEdit}
                   onChange={(event) => {
                     const value = event.target.value;
                     // Clear restored drafts so later saves cannot overwrite another client's changes.
@@ -308,7 +310,7 @@ function TelemetryExportForm() {
               type="button"
               size="xs"
               variant="outline"
-              disabled={!changed || saving || !canEdit}
+              disabled={disabled || !changed || saving || !canEdit}
               onClick={() => {
                 setDraft({});
                 setMessage(null);
@@ -322,7 +324,7 @@ function TelemetryExportForm() {
             >
               <T>Discard</T>
             </Button>
-            <Button type="submit" size="xs" disabled={!changed || saving || !canEdit}>
+            <Button type="submit" size="xs" disabled={disabled || !changed || saving || !canEdit}>
               {saving ? gt("Saving…") : gt("Save")}
             </Button>
           </div>

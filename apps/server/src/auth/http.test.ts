@@ -122,10 +122,10 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           const devCookie = devCookies.find((cookie) => cookie.startsWith("t3_dev_session_"));
           expect(devCookie).toContain("HttpOnly");
           expect(devCookie).toContain(`=${DEV_TOKEN};`);
+          expect(devCookie).toMatch(/;\s*Secure/i);
           expect(devCookies).toContainEqual(
             expect.stringMatching(/^t3_session_[^=]*=;.*Max-Age=0/),
           );
-          expect(devCookies.filter((cookie) => /;\s*Secure/i.test(cookie))).toEqual([]);
           const httpsResponse = await environmentA.handler(
             postJson(
               "/api/auth/browser-session",

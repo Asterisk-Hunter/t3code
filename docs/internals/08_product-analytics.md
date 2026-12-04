@@ -33,17 +33,12 @@ count as product use.
   IDs, or user-named provider instance IDs. Models in the bundled manifest or a vendor's own
   model list report their catalog slug, with aliases and routed IDs mapped to it. Any other model
   ID can name a user, a deployment, or a local file, so it reports only `custom:<driver>`.
-- The sole exception is opt-in `agent.feedback`, which
-  [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
-  values, and secret-shaped strings, and only attaches bounded conversation traces when the user
-  explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own, so it links to no install or other report; reports sent
-  without a preview carry only their categories.
-- Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
-  UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
-  cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
-  they do not inflate install counts. CI detection is `isCiEnvironment` in
-  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
-  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; a managed policy that denies telemetry
-  overrides everything.
+- [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) may still store locally
+  scrubbed reports and bounded conversation traces when the user explicitly approves them. Its
+  upload path uses the disabled analytics service in this fork, so reports remain local.
+- Upstream delivery attaches a UUID per event, backs off on failure, and drops batches after bounded
+  retries. In this privacy fork, the production analytics layer forces the enabled preference to
+  false, creates no identity, and sends no event batches even when environment variables request it.
+- T3 Connect relay traces, mobile crash reports and relay traces, remote OTLP exporters, agent
+  feedback delivery, and agent-activity publication are also disabled in production. Test-only
+  layers retain exporter behavior for regression tests; ordinary application logs remain local.

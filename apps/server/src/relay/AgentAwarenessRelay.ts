@@ -424,8 +424,12 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
     .map((thread) => thread.id);
 }
 
-/** @public */
-export const make = Effect.gen(function* () {
+const AgentActivityPublishingAllowed = Context.Service<boolean>(
+  "@t3tools/server/relay/AgentActivityPublishingAllowed",
+);
+
+const makeService = Effect.gen(function* () {
+  const allowPublishing = yield* AgentActivityPublishingAllowed;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -461,9 +465,11 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
-  const readPublishAgentActivityEnabled = readSecretString(PUBLISH_AGENT_ACTIVITY_SECRET).pipe(
-    Effect.map(isAgentActivityPublishingEnabledValue),
-  );
+  const readPublishAgentActivityEnabled = allowPublishing
+    ? readSecretString(PUBLISH_AGENT_ACTIVITY_SECRET).pipe(
+        Effect.map(isAgentActivityPublishingEnabledValue),
+      )
+    : Effect.succeed(false);
 
   const makeRelayClient = (relayConfig: {
     readonly url: string;
@@ -1004,5 +1010,13 @@ export const make = Effect.gen(function* () {
     start,
   });
 });
+
+/** @internal */
+export const makeTest = makeService.pipe(
+  Effect.provideService(AgentActivityPublishingAllowed, true),
+);
+
+/** @public */
+export const make = makeService.pipe(Effect.provideService(AgentActivityPublishingAllowed, false));
 
 export const layer = Layer.effect(AgentAwarenessRelay, make);
