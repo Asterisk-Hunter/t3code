@@ -246,9 +246,10 @@ export interface ProjectionOpenWorkFacts {
   readonly waitingCard: boolean;
   /**
    * The newest waiting link card, by the id the shell gives it as a pending request. The shell
-   * decides if it still asks; this only tells that request apart from one a run waits on.
+   * decides if it still asks. This tells that request apart from one a run waits on, and says
+   * if a rewind took the card out of the conversation, which the shell does not check.
    */
-  readonly linkRequestId: RuntimeRequestId | null;
+  readonly linkRequest: { readonly id: RuntimeRequestId; readonly rewound: boolean } | null;
   readonly request: { readonly messageId: MessageId; readonly at: DateTime.Utc } | null;
 }
 
@@ -743,6 +744,10 @@ export interface ProjectionStoreV2Shape {
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
+  /** The last reply with text that is still in the conversation: a rewind takes replies out. */
+  readonly getLastReply: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2ConversationMessage | null, ProjectionStoreV2Error>;
   /** One read for many threads. A thread with no open run and no request has no entry. */
   readonly getOpenWorkFacts: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -7355,6 +7360,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
     );
 
+    const getLastReply = Effect.fn("ProjectionStore.getLastReply")(
+      function* (threadId: ThreadId) {
+        const rows = yield* sql<PayloadRow>`
+          SELECT message.payload_json
+          FROM orchestration_v2_projection_messages AS message
+            INDEXED BY orchestration_v2_projection_messages_thread_created_idx
+          WHERE message.thread_id = ${threadId}
+            AND message.role = 'assistant'
+            AND trim(json_extract(message.payload_json, '$.text'), char(9, 10, 13, 32)) <> ''
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS rewound
+              WHERE rewound.run_id = message.run_id AND rewound.status = 'rolled_back'
+            )
+          ORDER BY message.created_at DESC, message.message_id DESC
+          LIMIT 1
+        `;
+        return (yield* decodeRows(decodeMessagePayload, threadId)(rows))[0] ?? null;
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
     const getForkSourceRunIds = Effect.fn("ProjectionStore.getForkSourceRunIds")(
       function* (threadId: ThreadId) {
         const rows = yield* sql<{ readonly run_ids: string }>`
@@ -9492,6 +9518,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly background_wake_run: number;
         readonly waiting_card: number;
         readonly link_card_id: string | null;
+        readonly link_card_rewound: number;
         readonly request_message_id: string | null;
         readonly request_at: string | null;
       }>`
@@ -9525,13 +9552,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE rewound.run_id = card.run_id AND rewound.status = 'rolled_back'
                 )
             ) AS waiting_card,
-            (
-              SELECT link.turn_item_id FROM orchestration_v2_projection_turn_items link
-              WHERE link.thread_id = t.value
-                AND link.type = 'link_request' AND link.status = 'waiting'
-              ORDER BY link.updated_at DESC, link.turn_item_id DESC
-              LIMIT 1
-            ) AS link_card_id,
+            link.turn_item_id AS link_card_id,
+            EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs rewound
+              WHERE rewound.run_id = link.run_id AND rewound.status = 'rolled_back'
+            ) AS link_card_rewound,
             request.message_id AS request_message_id,
             request.updated_at AS request_at
           FROM json_each(${encodeIdList(threadIds)}) t
@@ -9546,6 +9571,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             -- latestExecutedRun: the run that ended last (runRanAfter).
             ORDER BY candidate.completed_at IS NULL DESC, candidate.completed_at DESC,
               candidate.ordinal DESC, candidate.run_id DESC
+            LIMIT 1
+          )
+          LEFT JOIN orchestration_v2_projection_turn_items link ON link.turn_item_id = (
+            SELECT card.turn_item_id FROM orchestration_v2_projection_turn_items card
+            WHERE card.thread_id = t.value
+              AND card.type = 'link_request' AND card.status = 'waiting'
+            ORDER BY card.updated_at DESC, card.turn_item_id DESC
             LIMIT 1
           )
           LEFT JOIN orchestration_v2_projection_messages request ON request.message_id = (
@@ -9571,8 +9603,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     row.failed_run_at === null ? null : DateTime.makeUnsafe(row.failed_run_at),
                   backgroundWakeRun: row.background_wake_run === 1,
                   waitingCard: row.waiting_card === 1,
-                  linkRequestId:
-                    row.link_card_id === null ? null : RuntimeRequestId.make(row.link_card_id),
+                  linkRequest:
+                    row.link_card_id === null
+                      ? null
+                      : {
+                          id: RuntimeRequestId.make(row.link_card_id),
+                          rewound: row.link_card_rewound === 1,
+                        },
                   request:
                     row.request_message_id === null || row.request_at === null
                       ? null
@@ -10771,6 +10808,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),
       getTurnItem: readOnReader(getTurnItem),
       getMessagesById: readOnReader(getMessagesById),
+      getLastReply: readOnReader(getLastReply),
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
       getThreadRecords: (threadId, fields, filter) =>
         getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
