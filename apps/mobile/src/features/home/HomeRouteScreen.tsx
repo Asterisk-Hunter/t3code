@@ -195,6 +195,10 @@ export function HomeRouteScreen() {
           catalogState={catalogState}
           environments={environments}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onAddConnectionAdvanced={() =>
+            openSettings(navigation, "SettingsEnvironmentNew", { mode: "direct" })
+          }
+          onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}
