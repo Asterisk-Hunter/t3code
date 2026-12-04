@@ -113,3 +113,36 @@ it("keeps ArrowUp in the editor after a recalled prompt changes outside the edit
   expect(load).not.toHaveBeenCalled();
   expect(handled).toBe(false);
 });
+
+it("loads at most one earlier history page per ArrowUp when pages hold no prompts", async () => {
+  class FakeEditor {
+    readonly ownerDocument: { activeElement: unknown } = { activeElement: null };
+  }
+  vi.stubGlobal("HTMLElement", FakeEditor);
+  try {
+    const target = new FakeEditor();
+    target.ownerDocument.activeElement = target;
+    const { input } = setup("", true);
+    const cursors = ["page-3", "page-2", "page-1", "page-0"];
+    let loaded = 0;
+    const load = vi.fn(async () => {
+      loaded += 1;
+    });
+    const onKey = composerCommandKeyHandler({
+      ...input,
+      canRecallPromptHistory: () => true,
+      readPromptHistory: () => ({
+        entries: [],
+        earlier: loaded < cursors.length ? { cursor: cursors[loaded]!, load } : null,
+      }),
+    });
+
+    const handled = onKey("ArrowUp", { ...keyEvent("ArrowUp", false), target } as KeyboardEvent);
+    await vi.waitFor(() => expect(input.pendingPromptHistoryRef.current).toBeNull());
+
+    expect(handled).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
