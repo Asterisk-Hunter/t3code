@@ -96,16 +96,14 @@ export const ModelListRow = memo(function ModelListRow(props: {
             {gt({ context: "badge on a newly added model" })`New`}
           </span>
         ) : null}
-        {props.freebuffUsageMultiplier !== undefined ? (
+        {props.freebuffUsageMultiplier !== undefined && props.freebuffUsageMultiplier > 0 ? (
           <Badge
             variant="outline"
             size="sm"
             className="shrink-0"
-            aria-label={gt("Usage multiplier: {multiplier}×", {
-              multiplier: props.freebuffUsageMultiplier,
-            })}
+            aria-label={gt`Usage multiplier: ${{ multiplier: props.freebuffUsageMultiplier }}×`}
           >
-            {gt("{multiplier}×", { multiplier: props.freebuffUsageMultiplier })}
+            {gt`${{ multiplier: props.freebuffUsageMultiplier }}×`}
           </Badge>
         ) : null}
         {props.unavailable ? (

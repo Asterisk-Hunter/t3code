@@ -214,18 +214,22 @@ const resolveBundledFreebuffCliPath = Effect.fn(
 )(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
-  if (!environment.isPackaged || environment.platform !== "win32") {
+  if (environment.platform !== "win32") {
     return Option.none<string>();
   }
 
-  const executablePath = environment.path.join(
-    environment.resourcesPath,
-    "freebuff",
-    "freebuff.exe",
-  );
-  return (yield* fileSystem.exists(executablePath))
-    ? Option.some(executablePath)
-    : Option.none<string>();
+  const relativePath = environment.path.join("freebuff", "freebuff.exe");
+  const candidates = environment.isPackaged
+    ? [environment.path.join(environment.resourcesPath, "freebuff", "freebuff.exe")]
+    : environment.resolveResourcePathCandidates(relativePath);
+
+  for (const candidate of candidates) {
+    if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
+      return Option.some(candidate);
+    }
+  }
+
+  return Option.none<string>();
 });
 
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {

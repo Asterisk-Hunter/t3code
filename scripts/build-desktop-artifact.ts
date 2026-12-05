@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off - Node's typed junction API avoids Windows symlink privileges while keeping the probe isolated.
 
-import { spawnSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -1176,7 +1176,7 @@ async function smokeTestFreebuffAcp(executablePath: string, cwd: string): Promis
         clientInfo: { name: "t3-stage-smoke", version: "1.0.0" },
       },
     });
-    const result = spawnSync(executablePath, ["--acp"], {
+    const result = NodeChildProcess.spawnSync(executablePath, ["--acp"], {
       cwd,
       env,
       encoding: "utf8",
@@ -2869,6 +2869,8 @@ export function resolveDesktopRuntimeDependencies(
   );
 }
 
+const DEFAULT_DESKTOP_UPDATE_REPOSITORY = "Asterisk-Hunter/t3code";
+
 export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
   updateChannel: "latest" | "nightly",
 ) {
@@ -2879,7 +2881,7 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   const rawRepo = (
     Option.getOrUndefined(env.updateRepository)?.trim() ||
     Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
+    DEFAULT_DESKTOP_UPDATE_REPOSITORY
   ).trim();
   if (!rawRepo) return undefined;
 
@@ -4053,6 +4055,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  const freebuffProdResourcesDir = path.join(repoRoot, "apps/desktop/prod-resources/freebuff");
+  if (yield* fs.exists(freebuffProdResourcesDir)) {
+    yield* fs.copy(freebuffProdResourcesDir, path.join(stageProdResourcesDir, "freebuff"));
+  }
 
   const configuredMacPasskeySigning =
     options.platform === "mac" && options.signed

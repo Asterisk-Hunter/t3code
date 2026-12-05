@@ -108,6 +108,22 @@ it("shows only reported free Freebuff models with their multiplier and balance",
       freebuffUsageMultiplier: 1,
     },
     {
+      slug: "higher-cost-model",
+      name: "Higher cost model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "free" as const,
+      freebuffUsageMultiplier: 2,
+    },
+    {
+      slug: "zero-cost-model",
+      name: "Zero cost model",
+      isCustom: false,
+      capabilities: null,
+      freebuffEligibility: "free" as const,
+      freebuffUsageMultiplier: 0,
+    },
+    {
       slug: "paid-model",
       name: "Paid model",
       isCustom: false,
@@ -170,6 +186,9 @@ it("shows only reported free Freebuff models with their multiplier and balance",
   await screen.getByRole("button", { name: "Choose model", exact: true }).click();
   await expect.element(page.getByText("1.5 Freebucks")).toBeVisible();
   await expect.element(page.getByText("1×")).toBeVisible();
+  await expect.element(page.getByText("2×")).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Zero cost model/ })).toBeVisible();
+  await expect.element(page.getByText("0×")).not.toBeInTheDocument();
   await expect.element(page.getByRole("option", { name: /Paid model/ })).not.toBeInTheDocument();
   await expect.element(page.getByRole("option", { name: /Unknown model/ })).not.toBeInTheDocument();
   await expect

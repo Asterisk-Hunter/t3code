@@ -254,6 +254,12 @@
   ],
   "packageOverrides": [
     {
+      "name": "effect-acp",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/Asterisk-Hunter/t3code",
+      "noticeFile": "LICENSE"
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",

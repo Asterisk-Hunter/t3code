@@ -1043,8 +1043,44 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("uses a staged Freebuff CLI in development", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const desktopDir = path.join(baseDir, "apps", "desktop");
+      const freebuffCliPath = path.join(desktopDir, "prod-resources", "freebuff", "freebuff.exe");
+      yield* fileSystem.makeDirectory(path.dirname(freebuffCliPath), { recursive: true });
+      yield* fileSystem.writeFileString(freebuffCliPath, "binary");
+
+      yield* Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const config = yield* configuration.resolvePrimary;
+        assert.equal(config.env.T3CODE_FREEBUFF_CLI_PATH, freebuffCliPath);
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(layerServerExposure),
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(DesktopWslServerTree.layerTest()),
+            Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+            Layer.provideMerge(
+              layerEnvironment(baseDir, {
+                dirname: path.join(desktopDir, "dist-electron"),
+                isPackaged: false,
+                platform: "win32",
+                resourcesPath: path.join(baseDir, "resources"),
+              }),
+            ),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it("resolvePrimaryLabel is runSync-safe against the real WSL availability probe", async () => {
-    // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- This test intentionally replicates the sync IPC handler's runSync path to catch a regression to async-only resolution; it.effect would mask it.
     let registryProbeCalls = 0;
     const registrySpawner = ChildProcessSpawner.make((command) => {
       if (command._tag !== "StandardCommand" || command.command !== "reg.exe") {
@@ -1070,6 +1106,7 @@ describe("DesktopBackendConfiguration", () => {
         }),
       );
     });
+    // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- This test intentionally replicates the sync IPC handler's runSync path to catch a regression to async-only resolution; it.effect would mask it.
     const runtime = ManagedRuntime.make(
       layerBackendConfiguration().pipe(
         Layer.provideMerge(layerServerExposure),

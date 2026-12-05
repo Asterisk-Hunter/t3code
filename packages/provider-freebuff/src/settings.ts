@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 export const FreebuffSettings = makeProviderSettingsSchema(
   {
-    binaryPath: Schema.optionalKey(makeBinaryPathSetting("freebuff")).pipe(
+    binaryPath: Schema.optionalKey(makeBinaryPathSetting("")).pipe(
       Schema.annotateKey({
         title: "Freebuff CLI path",
         description: "Path to the Freebuff CLI. Sign in with `freebuff login` on this machine.",

@@ -29,19 +29,17 @@ export function FreebuffSessionIndicator(props: {
   const state = display.state;
   const text =
     state === "active"
-      ? gt("Freebuff session: {duration} remaining", {
-          duration: formatDuration(display.remainingMs, messages),
-        })
+      ? gt`Freebuff session: ${{ duration: formatDuration(display.remainingMs, messages) }} remaining`
       : state === "expired"
-        ? gt("Freebuff session expired")
+        ? gt`Freebuff session expired`
         : state === "stopped"
-          ? gt("Freebuff session stopped")
-          : gt("Freebuff session unavailable");
+          ? gt`Freebuff session stopped`
+          : gt`Freebuff session unavailable`;
   return (
     <SessionLabel
       state={state}
       text={text}
-      announcementText={state === "active" ? gt("Freebuff session active") : text}
+      announcementText={state === "active" ? gt`Freebuff session active` : text}
       compact={props.compact}
     />
   );

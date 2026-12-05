@@ -67,6 +67,7 @@ import {
   WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
   WSL_RUNTIME_ARCHIVE_HASH_NAME,
   WSL_RUNTIME_ARCHIVE_NAME,
+  resolveGitHubPublishConfig,
   wslRuntimeArchiveStem,
 } from "./build-desktop-artifact.ts";
 import {
@@ -506,6 +507,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), original);
       }
     }),
+  );
+
+  it.effect("uses this fork's update feed for local production builds", () =>
+    Effect.gen(function* () {
+      const publish = yield* resolveGitHubPublishConfig("latest");
+      assert.deepStrictEqual(publish, {
+        provider: "github",
+        owner: "Asterisk-Hunter",
+        repo: "t3code",
+        releaseType: "release",
+      });
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it.effect("prefers an explicit update repository over the CI repository", () =>
+    Effect.gen(function* () {
+      const publish = yield* resolveGitHubPublishConfig("latest");
+      assert.deepStrictEqual(publish, {
+        provider: "github",
+        owner: "custom",
+        repo: "t3code",
+        releaseType: "release",
+      });
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              GITHUB_REPOSITORY: "pingdotgg/t3code",
+              T3CODE_DESKTOP_UPDATE_REPOSITORY: "custom/t3code",
+            },
+          }),
+        ),
+      ),
+    ),
   );
 
   it.effect("omits update feeds for pull request preview builds", () =>

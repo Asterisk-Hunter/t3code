@@ -1173,13 +1173,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 data-freebuff-balance-state={freebuffBalance?.state ?? "unavailable"}
                 role="status"
               >
-                <span className="text-muted-foreground">{gt("Freebuff balance")}</span>
+                <span className="text-muted-foreground">{gt`Freebuff balance`}</span>
                 <span className="font-medium">
                   {freebuffBalance?.state === "available"
                     ? `${freebuffBalance.remaining} ${freebuffBalance.unit}`
-                    : gt("Unavailable", {
-                        $context: "Freebuff balance is missing or stale",
-                      })}
+                    : gt({ context: "Freebuff balance is missing or stale" })`Unavailable`}
                 </span>
               </div>
             ) : null}
