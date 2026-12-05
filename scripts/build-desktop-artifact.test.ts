@@ -41,6 +41,7 @@ import {
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
+  resolveDesktopExtraResources,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
@@ -587,6 +588,28 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }
     }),
   );
+
+  it("includes the Freebuff executable only in staged Windows desktop resources", () => {
+    const windows = resolveDesktopExtraResources({
+      platform: "win",
+      wslRuntimeBundled: false,
+      freebuffCliBundled: true,
+    });
+    const mac = resolveDesktopExtraResources({
+      platform: "mac",
+      wslRuntimeBundled: false,
+      freebuffCliBundled: true,
+    });
+
+    assert.deepInclude(windows, {
+      from: "apps/desktop/prod-resources/freebuff",
+      to: "freebuff",
+    });
+    assert.notInclude(
+      mac.map(({ to }) => to),
+      "freebuff",
+    );
+  });
 
   it.effect("names the Electron window class in the Linux desktop entry", () =>
     Effect.gen(function* () {

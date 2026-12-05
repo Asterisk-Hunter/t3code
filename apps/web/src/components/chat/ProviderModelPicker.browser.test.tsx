@@ -171,9 +171,7 @@ it("shows only reported free Freebuff models with their multiplier and balance",
   await expect.element(page.getByText("1.5 Freebucks")).toBeVisible();
   await expect.element(page.getByText("1×")).toBeVisible();
   await expect.element(page.getByRole("option", { name: /Paid model/ })).not.toBeInTheDocument();
-  await expect
-    .element(page.getByRole("option", { name: /Unknown model/ }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: /Unknown model/ })).not.toBeInTheDocument();
   await expect
     .element(page.getByRole("option", { name: /Unpriced model/ }))
     .not.toBeInTheDocument();
@@ -224,7 +222,11 @@ it("shows an unavailable Freebuff balance when the last report is stale", async 
 
   await screen.getByRole("button", { name: "Free model", exact: true }).click();
   await expect.element(page.getByText("Unavailable")).toBeVisible();
-  expect(screen.container.querySelector('[data-freebuff-balance-state="stale"]')).not.toBeNull();
+  // The picker opens in a portal, so the balance row lives outside the test container.
+  expect(
+    document.querySelector<HTMLElement>("[data-freebuff-balance-state]")?.dataset
+      .freebuffBalanceState,
+  ).toBe("stale");
 });
 
 it("keeps a docked picker open after a pick and hands focus to that model's effort", async () => {

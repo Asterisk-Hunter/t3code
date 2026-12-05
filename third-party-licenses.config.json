@@ -238,6 +238,18 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "Freebuff CLI",
+      "sourceUrl": "https://github.com/CodebuffAI/freebuff",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright 2025 Codebuff"]
+        }
+      ]
     }
   ],
   "packageOverrides": [

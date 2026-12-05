@@ -5,7 +5,7 @@ import {
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@t3tools/provider-cursor/server";
-import { FreebuffDriver } from "@t3tools/provider-freebuff/server";
+import { FreebuffDriver, type FreebuffDriverEnv } from "@t3tools/provider-freebuff/server";
 import { FxDriver, type FxDriverEnv } from "@t3tools/provider-fx/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@t3tools/provider-opencode/server";
 import { MuseDriver, type MuseDriverEnv } from "@t3tools/provider-muse/server";
@@ -21,6 +21,7 @@ export type BuiltInDriversEnv =
   | ClaudeDriverEnv
   | CodexDriverEnv
   | CursorDriverEnv
+  | FreebuffDriverEnv
   | FxDriverEnv
   | KiroDriverEnv
   | OpenCodeDriverEnv
@@ -51,11 +52,4 @@ export type BuiltInUsageReadersEnv =
 /** Order matters: aggregation keeps the first duplicate record. */
 export const BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
   AnyProviderDriver<BuiltInDriversEnv, BuiltInUsageReadersEnv>
-> = [
-  ClaudeDriver,
-  CodexDriver,
-  PiDriver,
-  OpenCodeDriver,
-  MuseDriver,
-  CursorDriver,
-];
+> = [ClaudeDriver, CodexDriver, PiDriver, OpenCodeDriver, MuseDriver, CursorDriver];

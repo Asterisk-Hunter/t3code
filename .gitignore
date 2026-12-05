@@ -6,6 +6,7 @@ node_modules
 *.tsbuildinfo
 apps/*/dist
 apps/*/dist-exe
+apps/desktop/prod-resources/freebuff/
 infra/*/dist
 .astro
 packages/*/dist

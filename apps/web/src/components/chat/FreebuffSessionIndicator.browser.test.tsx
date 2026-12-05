@@ -27,7 +27,9 @@ describe("FreebuffSessionIndicator", () => {
     await expect.element(status).toHaveAttribute("aria-atomic", "true");
     await expect.element(status).toHaveTextContent("Freebuff session active");
     await expect.element(timer).toHaveAttribute("aria-live", "off");
-    await expect.element(timer).toHaveTextContent("remaining");
+    // Read the live node directly: the countdown re-renders every second, so a
+    // polling text matcher never observes a stable frame.
+    expect(timer.textContent).toContain("remaining");
 
     for (const [session, announcement] of [
       [{ state: "stopped", checkedAt }, "Freebuff session stopped"],

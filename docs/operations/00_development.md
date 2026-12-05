@@ -111,4 +111,21 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
+### Freebuff ACP provider (Windows)
+
+The Freebuff provider launches the separately built Freebuff CLI over ACP. To bundle it with a Windows installer, build Freebuff from its source checkout, log in once with that CLI, then stage its executable and Apache-2.0 notices before building T3:
+
+```powershell
+Set-Location ..\freebuff
+bun run build:freebuff
+.\cli\bin\freebuff.exe login
+Set-Location ..\t3code
+node scripts/stage-freebuff-cli.ts --freebuff-root ..\freebuff
+vp run dist:desktop:win:x64
+```
+
+The staging script requires `cli\bin\freebuff.exe`, `cli\bin\tree-sitter.wasm`, `LICENSE`, and `NOTICE`; Windows packaging includes the resource only when all four are present. The packaged app reuses Freebuff's local login and does not copy its token into T3 settings. If no Freebuff resource is staged, the provider falls back to `freebuff` on `PATH` when available.
+
+Freebuff's standalone binary embeds the required `NEXT_PUBLIC_*` runtime configuration at build time. Build it with the same public environment configuration as Freebuff's standard distribution; the staging script runs an isolated unauthenticated ACP handshake and refuses binaries that lack that configuration or write non-protocol output to stdout. Do not substitute placeholder service URLs or API keys for a production build.
+
 WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).

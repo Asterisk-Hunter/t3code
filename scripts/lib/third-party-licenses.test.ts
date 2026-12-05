@@ -472,6 +472,25 @@ describe("third-party license generation", () => {
     expect(manifest.entries.some((entry) => entry.name === "web-only-asset")).toBe(false);
   });
 
+  it("includes the Freebuff Apache notice only in the desktop manifest", async () => {
+    const configFile = NodePath.join(REPOSITORY_ROOT, "third-party-licenses.config.json");
+    const desktop = await generateThirdPartyLicenseManifest({
+      configFile,
+      packageManifests: [],
+      bundleName: "desktop",
+    });
+    const mobile = await generateThirdPartyLicenseManifest({
+      configFile,
+      packageManifests: [],
+      bundleName: "mobile",
+    });
+    const freebuff = desktop.entries.find((entry) => entry.name === "Freebuff CLI");
+
+    expect(freebuff?.license).toBe("Apache-2.0");
+    expect(freebuff?.noticeText).toContain("Copyright 2025 Codebuff");
+    expect(mobile.entries.some((entry) => entry.name === "Freebuff CLI")).toBe(false);
+  });
+
   it("can show a multi-file notice under a label that differs from its client manifests", async () => {
     const fixture = await createFixture();
     await NodeFSP.writeFile(

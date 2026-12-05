@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off - Node's typed junction API avoids Windows symlink privileges while keeping the probe isolated.
 
+import { spawnSync } from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
 
@@ -1124,6 +1127,145 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
 ] as const;
+export const WINDOWS_FREEBUFF_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/freebuff", to: "freebuff" },
+] as const;
+
+export class WindowsFreebuffBundleIncompleteError extends Schema.TaggedError<WindowsFreebuffBundleIncompleteError>()(
+  "WindowsFreebuffBundleIncompleteError",
+  {
+    resourceDirectory: Schema.String,
+    missingFiles: Schema.Array(Schema.String),
+  },
+) {
+  override get message(): string {
+    return `The staged Freebuff payload is missing required files: ${this.missingFiles.join(", ")}.`;
+  }
+}
+
+export class WindowsFreebuffBundleSmokeTestError extends Schema.TaggedError<WindowsFreebuffBundleSmokeTestError>()(
+  "WindowsFreebuffBundleSmokeTestError",
+  {
+    resourceDirectory: Schema.String,
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `The staged Freebuff CLI failed its isolated ACP smoke test: ${this.reason}`;
+  }
+}
+
+async function smokeTestFreebuffAcp(executablePath: string, cwd: string): Promise<string | null> {
+  const smokeRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-freebuff-acp-smoke-"));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith("NEXT_PUBLIC_") && key !== "FREEBUFF_CONFIG_DIR",
+    ),
+  ) as NodeJS.ProcessEnv;
+  env.FREEBUFF_MODE = "true";
+  env.FREEBUFF_CONFIG_DIR = NodePath.join(smokeRoot, "config");
+
+  try {
+    const request = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: 1,
+        clientCapabilities: {},
+        clientInfo: { name: "t3-stage-smoke", version: "1.0.0" },
+      },
+    });
+    const result = spawnSync(executablePath, ["--acp"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      input: `${request}\n`,
+      timeout: 15_000,
+      windowsHide: true,
+    });
+    if (result.error) return `could not start: ${result.error.message}`;
+    if (result.status !== 0) return `process exited with code ${result.status}: ${result.stderr}`;
+
+    const frames = result.stdout.trim().split(/\r?\n/);
+    if (frames.length !== 1) return "stdout did not contain exactly one JSON-RPC response";
+    const response = JSON.parse(frames[0]!) as {
+      jsonrpc?: string;
+      id?: number;
+      error?: { message?: string };
+    };
+    if (
+      response.jsonrpc !== "2.0" ||
+      response.id !== 1 ||
+      !response.error?.message?.includes("freebuff login")
+    ) {
+      return "expected a protocol-level login-required response";
+    }
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  } finally {
+    await NodeFSP.rm(smokeRoot, { recursive: true, force: true });
+  }
+}
+
+const hasWindowsFreebuffBundle = Effect.fn("hasWindowsFreebuffBundle")(function* (
+  platform: typeof BuildPlatform.Type,
+) {
+  if (platform !== "win") return false;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const repoRoot = yield* RepoRoot;
+  const resourceDirectory = path.join(repoRoot, "apps/desktop/prod-resources/freebuff");
+  if (!(yield* fileSystem.exists(path.join(resourceDirectory, "freebuff.exe")))) return false;
+
+  const requiredFiles = ["tree-sitter.wasm", "LICENSE", "NOTICE"] as const;
+  const missingFiles: string[] = [];
+  for (const file of requiredFiles) {
+    if (!(yield* fileSystem.exists(path.join(resourceDirectory, file)))) missingFiles.push(file);
+  }
+  if (missingFiles.length > 0) {
+    return yield* new WindowsFreebuffBundleIncompleteError({
+      resourceDirectory,
+      missingFiles,
+    });
+  }
+  const smokeFailure = yield* Effect.tryPromise({
+    try: () => smokeTestFreebuffAcp(path.join(resourceDirectory, "freebuff.exe"), repoRoot),
+    catch: (cause) =>
+      new WindowsFreebuffBundleSmokeTestError({
+        resourceDirectory,
+        reason: String(cause),
+      }),
+  });
+  if (smokeFailure !== null) {
+    return yield* Effect.fail(
+      new WindowsFreebuffBundleSmokeTestError({
+        resourceDirectory,
+        reason: smokeFailure,
+      }),
+    );
+  }
+  return true;
+});
+
+export function resolveDesktopExtraResources(input: {
+  readonly platform: typeof BuildPlatform.Type;
+  readonly wslRuntimeBundled: boolean;
+  readonly freebuffCliBundled: boolean;
+}) {
+  return [
+    ...DESKTOP_EXTRA_RESOURCES,
+    ...(input.platform === "win" && input.freebuffCliBundled
+      ? WINDOWS_FREEBUFF_EXTRA_RESOURCES
+      : []),
+    ...(input.platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
+    ...(input.platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
+    ...(input.platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+    ...(input.platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
+    ...(input.platform === "win" && input.wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
+  ];
+}
 
 export interface MacPasskeySigningConfiguration {
   readonly appId: string;
@@ -2818,6 +2960,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
+  const freebuffCliBundled = yield* hasWindowsFreebuffBundle(platform);
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
@@ -2854,14 +2997,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
               : []),
           ],
         }),
-    extraResources: [
-      ...DESKTOP_EXTRA_RESOURCES,
-      ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
-      ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
-      ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
-      ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
-      ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
-    ],
+    extraResources: resolveDesktopExtraResources({
+      platform,
+      wslRuntimeBundled,
+      freebuffCliBundled,
+    }),
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.

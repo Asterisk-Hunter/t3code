@@ -15,7 +15,10 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { ProviderAdapterDriverCreateError, type ProviderAdapterDriver } from "@t3tools/provider-core/server/adapterDriver";
+import {
+  ProviderAdapterDriverCreateError,
+  type ProviderAdapterDriver,
+} from "@t3tools/provider-core/server/adapterDriver";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   AcpProviderCapabilitiesV2,
@@ -28,27 +31,45 @@ import { FreebuffSettings } from "../settings.ts";
 import { parseFreebuffAcpMetadata } from "./adapterContract.ts";
 
 /** Start a non-admitting ACP session to read the agent's authoritative metadata. */
-export const inspectFreebuffAcpMetadata = Effect.fn("inspectFreebuffAcpMetadata")(function* (input: {
-  readonly binaryPath: string;
-  readonly cwd: string;
-  readonly environment: NodeJS.ProcessEnv;
-}) {
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const context = yield* Layer.build(
-        AcpSessionRuntime.layer({
-          spawn: { command: input.binaryPath, args: ["--acp"], cwd: input.cwd, env: input.environment },
-          cwd: input.cwd,
-          clientInfo: { name: "t3-code", version: "0.0.0" },
-        }),
-      );
-      const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
-      const started = yield* runtime.start();
-      yield* runtime.closeSession(started.sessionId).pipe(Effect.ignore);
-      return parseFreebuffAcpMetadata(started.sessionSetupResult._meta);
-    }),
-  );
-});
+export const inspectFreebuffAcpMetadata = Effect.fn("inspectFreebuffAcpMetadata")(
+  function* (input: {
+    readonly binaryPath: string;
+    readonly cwd: string;
+    readonly environment: NodeJS.ProcessEnv;
+  }) {
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const context = yield* Layer.build(
+          AcpSessionRuntime.layer({
+            spawn: {
+              command: input.binaryPath,
+              args: ["--acp"],
+              cwd: input.cwd,
+              env: input.environment,
+            },
+            cwd: input.cwd,
+            clientInfo: { name: "t3-code", version: "0.0.0" },
+          }),
+        );
+        const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+          Effect.provide(context),
+        );
+        const started = yield* runtime.start();
+        yield* runtime.closeSession(started.sessionId).pipe(Effect.ignore);
+        // A malformed v1 snapshot must fail the provider as a typed error, not a defect.
+        return yield* Effect.try({
+          try: () => parseFreebuffAcpMetadata(started.sessionSetupResult._meta),
+          catch: () =>
+            new EffectAcpErrors.AcpRequestError({
+              code: -32603,
+              errorMessage: "Freebuff returned invalid com.freebuff.v1 metadata.",
+              method: "session/new",
+            }),
+        });
+      }),
+    );
+  },
+);
 
 export const FREEBUFF_DRIVER_KIND = ProviderDriverKind.make("freebuff");
 
@@ -62,12 +83,18 @@ const makeFreebuffAcpRuntime = Effect.fn("makeFreebuffAcpRuntime")(function* (
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
 > {
-  const { binaryPath, environment, runtimePolicy: _runtimePolicy, processEnvironment, ...runtimeOptions } = input;
+  const {
+    binaryPath,
+    environment,
+    runtimePolicy: _runtimePolicy,
+    processEnvironment,
+    ...runtimeOptions
+  } = input;
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...runtimeOptions,
       spawn: {
-        command: binaryPath || "freebuff",
+        command: binaryPath || environment.T3CODE_FREEBUFF_CLI_PATH || "freebuff",
         args: ["--acp"],
         cwd: input.cwd,
         env: { ...environment, ...processEnvironment },
@@ -92,7 +119,9 @@ export interface FreebuffAdapterV2Options {
   readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
   readonly config: FreebuffSettings;
   readonly environment: NodeJS.ProcessEnv;
-  readonly onMetadataUpdate?: (metadata: NonNullable<ReturnType<typeof parseFreebuffAcpMetadata>>) => Effect.Effect<void>;
+  readonly onMetadataUpdate?: (
+    metadata: NonNullable<ReturnType<typeof parseFreebuffAcpMetadata>>,
+  ) => Effect.Effect<void>;
 }
 
 export const makeFreebuffAcpAdapterV2 = Effect.fn("makeFreebuffAcpAdapterV2")(function* (
@@ -107,49 +136,70 @@ export const makeFreebuffAcpAdapterV2 = Effect.fn("makeFreebuffAcpAdapterV2")(fu
       driver: FREEBUFF_DRIVER_KIND,
       runtimeHarness: "Freebuff",
       capabilities: AcpProviderCapabilitiesV2,
-      makeRuntime: (runtimeInput) => makeFreebuffAcpRuntime({
-        ...runtimeInput,
-        binaryPath: input.config.binaryPath,
-        environment: { ...input.environment, ...runtimeInput.processEnvironment },
-      }),
-      onPromptResponse: (response) => Effect.try({
-        try: () => parseFreebuffAcpMetadata(response._meta),
-        catch: () => new EffectAcpErrors.AcpRequestError({
-          code: -32603,
-          errorMessage: "Freebuff returned invalid com.freebuff.v1 metadata.",
-          method: "session/prompt",
+      makeRuntime: (runtimeInput) =>
+        makeFreebuffAcpRuntime({
+          ...runtimeInput,
+          binaryPath: input.config.binaryPath,
+          environment: { ...input.environment, ...runtimeInput.processEnvironment },
         }),
-      }).pipe(Effect.flatMap((metadata) =>
-        metadata === undefined || input.onMetadataUpdate === undefined
-          ? Effect.void
-          : input.onMetadataUpdate(metadata),
-      )),
+      onPromptResponse: (response) =>
+        Effect.try({
+          try: () => parseFreebuffAcpMetadata(response._meta),
+          catch: () =>
+            new EffectAcpErrors.AcpRequestError({
+              code: -32603,
+              errorMessage: "Freebuff returned invalid com.freebuff.v1 metadata.",
+              method: "session/prompt",
+            }),
+        }).pipe(
+          Effect.flatMap((metadata) =>
+            metadata === undefined || input.onMetadataUpdate === undefined
+              ? Effect.void
+              : input.onMetadataUpdate(metadata),
+          ),
+        ),
     },
     selfInvocation,
-    nativeLogging: (threadId) => makeNativeLogger({
-      nativeEventLogger: providerEventLoggers.native,
-      provider: FREEBUFF_DRIVER_KIND,
-      threadId,
-    }),
+    nativeLogging: (threadId) =>
+      makeNativeLogger({
+        nativeEventLogger: providerEventLoggers.native,
+        provider: FREEBUFF_DRIVER_KIND,
+        threadId,
+      }),
   });
 });
 
-export const FreebuffAdapterV2Driver: ProviderAdapterDriver<FreebuffSettings, FreebuffAdapterV2DriverEnv> = {
+export const FreebuffAdapterV2Driver: ProviderAdapterDriver<
+  FreebuffSettings,
+  FreebuffAdapterV2DriverEnv
+> = {
   driverKind: FREEBUFF_DRIVER_KIND,
   configSchema: FreebuffSettings,
   defaultConfig: () => ({}),
-  create: Effect.fn("FreebuffAdapterV2Driver.create")(function* (input) {
-    const hostEnvironment = yield* HostProcess.Environment;
-    const environment = yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment);
-    return yield* makeFreebuffAcpAdapterV2({
-      instanceId: input.instanceId,
-      config: input.config,
-      environment,
-    });
-  }, (effect, input) => effect.pipe(Effect.mapError((cause) => new ProviderAdapterDriverCreateError({
-    driver: FREEBUFF_DRIVER_KIND,
-    instanceId: input.instanceId,
-    detail: "Failed to create the Freebuff ACP adapter.",
-    cause,
-  })))),
+  create: Effect.fn("FreebuffAdapterV2Driver.create")(
+    function* (input) {
+      const hostEnvironment = yield* HostProcess.Environment;
+      const environment = yield* mergeProviderInstanceEnvironment(
+        input.environment,
+        hostEnvironment,
+      );
+      return yield* makeFreebuffAcpAdapterV2({
+        instanceId: input.instanceId,
+        config: input.config,
+        environment,
+      });
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapterDriverCreateError({
+              driver: FREEBUFF_DRIVER_KIND,
+              instanceId: input.instanceId,
+              detail: "Failed to create the Freebuff ACP adapter.",
+              cause,
+            }),
+        ),
+      ),
+  ),
 };

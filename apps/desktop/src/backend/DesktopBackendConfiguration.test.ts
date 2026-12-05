@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -995,8 +996,9 @@ describe("DesktopBackendConfiguration", () => {
       });
       const resourcesPath = path.join(baseDir, "resources");
       const dirname = `${resourcesPath}/app.asar/apps/desktop/dist-electron`;
-      const embeddedMonitorPath = `${resourcesPath}/app.asar/apps/desktop/prod-resources/resource-monitor/t3-resource-monitor`;
-      const monitorPath = path.join(resourcesPath, "resource-monitor/t3-resource-monitor");
+      const embeddedMonitorPath = `${resourcesPath}/app.asar/apps/desktop/prod-resources/resource-monitor/t3-resource-monitor.exe`;
+      const monitorPath = path.join(resourcesPath, "resource-monitor/t3-resource-monitor.exe");
+      const freebuffCliPath = path.join(resourcesPath, "freebuff/freebuff.exe");
       yield* fileSystem.makeDirectory(
         `${resourcesPath}/app.asar/apps/desktop/prod-resources/resource-monitor`,
         { recursive: true },
@@ -1004,14 +1006,19 @@ describe("DesktopBackendConfiguration", () => {
       yield* fileSystem.makeDirectory(`${resourcesPath}/resource-monitor`, {
         recursive: true,
       });
+      yield* fileSystem.makeDirectory(path.join(resourcesPath, "freebuff"), {
+        recursive: true,
+      });
       yield* fileSystem.writeFileString(embeddedMonitorPath, "embedded");
       yield* fileSystem.writeFileString(monitorPath, "binary");
+      yield* fileSystem.writeFileString(freebuffCliPath, "binary");
       yield* fileSystem.chmod(monitorPath, 0o755);
 
       yield* Effect.gen(function* () {
         const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
         const config = yield* configuration.resolvePrimary;
         assert.equal(config.bootstrap.resourceMonitorPath, monitorPath);
+        assert.equal(config.env.T3CODE_FREEBUFF_CLI_PATH, freebuffCliPath);
         assert.equal(config.bootstrap.desktopTelemetryFd, 4);
         assert.equal(config.bootstrap.desktopTelemetryControlFd, 5);
       }).pipe(
@@ -1026,6 +1033,7 @@ describe("DesktopBackendConfiguration", () => {
                 appPath: `${resourcesPath}/app.asar`,
                 dirname,
                 isPackaged: true,
+                platform: "win32",
                 resourcesPath,
               }),
             ),
@@ -1037,6 +1045,31 @@ describe("DesktopBackendConfiguration", () => {
 
   it("resolvePrimaryLabel is runSync-safe against the real WSL availability probe", async () => {
     // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- This test intentionally replicates the sync IPC handler's runSync path to catch a regression to async-only resolution; it.effect would mask it.
+    let registryProbeCalls = 0;
+    const registrySpawner = ChildProcessSpawner.make((command) => {
+      if (command._tag !== "StandardCommand" || command.command !== "reg.exe") {
+        return Effect.die("unexpected command while probing WSL availability");
+      }
+      registryProbeCalls += 1;
+      const registryKey = command.args.at(-1) ?? "";
+      const code = ChildProcessSpawner.ExitCode(registryKey.endsWith("\\Services") ? 0 : 1);
+      return Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          exitCode: Effect.succeed(code),
+          exitStatus: Effect.succeed({ _tag: "Exited", code }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: Sink.drain,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+          unref: Effect.succeed(Effect.void),
+        }),
+      );
+    });
     const runtime = ManagedRuntime.make(
       layerBackendConfiguration().pipe(
         Layer.provideMerge(layerServerExposure),
@@ -1044,14 +1077,7 @@ describe("DesktopBackendConfiguration", () => {
         Layer.provideMerge(DesktopWslServerTree.layerTest()),
         Layer.provideMerge(DesktopWslEnvironment.layer),
         Layer.provideMerge(DesktopManagedPolicy.layerTest()),
-        Layer.provideMerge(
-          Layer.succeed(
-            ChildProcessSpawner.ChildProcessSpawner,
-            ChildProcessSpawner.make(() =>
-              Effect.die("spawner should not be used while probing WSL availability"),
-            ),
-          ),
-        ),
+        Layer.provideMerge(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, registrySpawner)),
         Layer.provideMerge(layerEnvironment("/tmp/t3-wsl-isavailable", { platform: "win32" })),
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
@@ -1060,9 +1086,11 @@ describe("DesktopBackendConfiguration", () => {
       const configuration = await runtime.runPromise(
         DesktopBackendConfiguration.DesktopBackendConfiguration,
       );
+      const completedRegistryProbes = registryProbeCalls;
       // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- Same reason: this is the synchronous resolution the IPC handler performs.
       const label = Effect.runSync(configuration.resolvePrimaryLabel);
       assert.equal(typeof label, "string");
+      assert.equal(registryProbeCalls, completedRegistryProbes);
     } finally {
       await runtime.dispose();
     }

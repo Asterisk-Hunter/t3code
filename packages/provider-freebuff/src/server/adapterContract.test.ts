@@ -26,6 +26,12 @@ it("parses normalized model and quota metadata without interpreting provider uni
         usageMultiplier: 2,
         capabilities: null,
       },
+      {
+        slug: "model-without-capabilities",
+        name: "Model without optional capabilities",
+        eligibility: "free",
+        usageMultiplier: 0,
+      },
     ],
     balance: {
       state: "available",
@@ -36,7 +42,8 @@ it("parses normalized model and quota metadata without interpreting provider uni
     session: { state: "unavailable" },
   });
 
-  expect(snapshot.models.map(({ eligibility }) => eligibility)).toEqual(["free", "paid"]);
+  expect(snapshot.models.map(({ eligibility }) => eligibility)).toEqual(["free", "paid", "free"]);
+  expect(snapshot.models[2]?.capabilities).toBeUndefined();
   expect(snapshot.balance).toMatchObject({ remaining: 5, unit: "provider-reported unit" });
   expect(snapshot.session.state).toBe("unavailable");
 });
